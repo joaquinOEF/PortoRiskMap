@@ -1,12 +1,11 @@
 import React from "react";
-import { Droplet } from "lucide-react";
 
 const NavBar: React.FC = () => {
   return (
     <header className="bg-primary text-white shadow-lg">
-      <div className="container mx-auto px-4 py-3 flex justify-between items-center">
+      <div className="container mx-auto px-4 py-2 flex justify-between items-center">
         <div className="flex items-center">
-          <Droplet className="mr-2 text-secondary h-5 w-5" />
+          <img src="/logo.svg" alt="Logo" className="h-10 mr-3" />
           <h1 className="text-xl font-semibold">Porto Alegre Risk Visualizer</h1>
         </div>
         <div className="hidden md:flex space-x-4">
