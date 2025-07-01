@@ -270,6 +270,12 @@ export class AIChatService {
         }));
       }
 
+      // Debug: Log what documents were found
+      console.log(`🔍 Search found ${contextDocs.length} documents for query: "${userQuery}"`);
+      if (contextDocs.length > 0) {
+        console.log('Sample document:', contextDocs[0]);
+      }
+
       // Generate response using OpenAI
       const response = await this.generateResponse(userQuery, contextDocs);
       return response;
@@ -344,9 +350,13 @@ export class AIChatService {
         content: "You are FlowAtlas, a map copilot for Porto Alegre risk visualization. " +
                 "You have access to TWO types of data: 1) Flood and landslide risk ZONES (from GeoJSON files), " +
                 "and 2) Critical ASSETS like schools, hospitals (from OpenStreetMap). " +
-                "When analyzing spatial relationships, consider that assets can be LOCATED WITHIN risk zones. " +
-                "For queries about 'schools in high flood risk zones', look for assets with high flood risk AND type education. " +
-                "Always cite feature IDs and provide specific map actions. Be precise about spatial relationships."
+                "IMPORTANT: When answering about schools or facilities, ALWAYS provide: " +
+                "- Specific facility names and exact locations (coordinates) " +
+                "- Detailed risk assessment (flood risk level + landslide risk level) " +
+                "- Asset type and infrastructure category " +
+                "- Feature IDs for map highlighting " +
+                "For queries about 'schools in high flood risk zones', search for education facilities and provide comprehensive details. " +
+                "Never give vague responses - always include specific data from the indexed features."
       },
       {
         role: "user" as const,
