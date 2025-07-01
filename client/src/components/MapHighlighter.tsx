@@ -27,8 +27,14 @@ const MapHighlighter: React.FC<MapHighlighterProps> = ({ map, action }) => {
 
       if (action.action === 'highlight' && action.ids && action.ids.length > 0) {
         showHighlights(action, highlightLayer, map);
-      } else if (action.action === 'summarise' && action.summary) {
-        showSummaryPopup(action.summary, map);
+      } else if (action.action === 'summarise') {
+        // For summarise actions with coordinates, show them as highlights
+        if (action.coordinates && action.coordinates.length > 0) {
+          console.log('🎯 Showing coordinates from summarise action:', action.coordinates);
+          showHighlights(action, highlightLayer, map);
+        } else if (action.summary) {
+          showSummaryPopup(action.summary, map);
+        }
       } else if (action.action === 'zoom' && action.ids && action.ids.length > 0) {
         // Just center the map for now
         map.setView([-30.0346, -51.2177], 13);

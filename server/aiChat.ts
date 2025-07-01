@@ -38,6 +38,7 @@ interface MapAction {
   layer: string;
   ids: number[];
   summary?: string;
+  coordinates?: Array<{lat: number, lng: number, name: string}>;
 }
 
 // Function schema for OpenAI

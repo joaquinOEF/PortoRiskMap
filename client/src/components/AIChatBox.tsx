@@ -189,7 +189,7 @@ const AIChatBox: React.FC<AIChatBoxProps> = ({ map, onMapAction }) => {
     return (
       <Button
         onClick={() => setIsOpen(true)}
-        className="fixed bottom-4 left-4 z-[1000] rounded-full w-14 h-14 shadow-lg hover:shadow-xl transition-shadow"
+        className="fixed top-4 right-4 z-[1000] rounded-full w-14 h-14 shadow-lg hover:shadow-xl transition-shadow"
         size="default"
       >
         <MessageCircle className="w-6 h-6" />
@@ -198,7 +198,7 @@ const AIChatBox: React.FC<AIChatBoxProps> = ({ map, onMapAction }) => {
   }
 
   return (
-    <Card className="fixed bottom-4 left-4 z-[1000] w-80 h-96 shadow-xl">
+    <Card className="fixed top-4 right-4 z-[1000] w-80 h-96 shadow-xl">
       <CardHeader className="pb-2">
         <div className="flex items-center justify-between">
           <CardTitle className="flex items-center gap-2 text-sm">
