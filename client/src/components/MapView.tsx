@@ -9,6 +9,7 @@ import MapControls from './MapControls';
 import MapLegend from './MapLegend';
 import InfoPanel from './InfoPanel';
 import RiskDetailModal from './RiskDetailModal';
+import AIChatBox from './AIChatBox';
 
 const MapView: React.FC = () => {
   const { state, dispatch } = useAppContext();
@@ -21,6 +22,7 @@ const MapView: React.FC = () => {
   const [selectedRiskData, setSelectedRiskData] = useState<any>(null);
   const [assets, setAssets] = useState<Asset[]>([]);
   const [assetsLoading, setAssetsLoading] = useState<boolean>(true);
+  const [highlightLayer, setHighlightLayer] = useState<L.LayerGroup | null>(null);
 
   // Initialize map
   useEffect(() => {
@@ -389,6 +391,102 @@ const MapView: React.FC = () => {
     }
   }, [map, state.mapView]);
 
+  // Initialize highlight layer
+  useEffect(() => {
+    if (map && !highlightLayer) {
+      const layer = L.layerGroup().addTo(map);
+      setHighlightLayer(layer);
+    }
+
+    return () => {
+      if (highlightLayer) {
+        map?.removeLayer(highlightLayer);
+      }
+    };
+  }, [map, highlightLayer]);
+
+  // Handle AI chat map actions
+  const handleMapAction = (action: any) => {
+    if (!map || !highlightLayer) return;
+
+    // Clear previous highlights
+    highlightLayer.clearLayers();
+
+    if (action.action === 'highlight' && action.ids.length > 0) {
+      // Flash the highlighted areas
+      setTimeout(() => {
+        if (action.layer === 'flood' || action.layer === 'landslide') {
+          // Highlight risk zones
+          highlightRiskZones(action.ids, action.layer);
+        } else {
+          // Highlight assets
+          highlightAssets(action.ids);
+        }
+      }, 100);
+    } else if (action.action === 'zoom' && action.ids.length > 0) {
+      // Zoom to the areas
+      zoomToFeatures(action.ids, action.layer);
+    }
+  };
+
+  const highlightRiskZones = (ids: number[], layer: string) => {
+    // This would need to match with the actual GeoJSON data structure
+    // For now, we'll create a visual indicator
+    console.log(`Highlighting ${layer} zones:`, ids);
+    
+    // Add a temporary visual effect
+    if (riskZonesLayer) {
+      riskZonesLayer.eachLayer((layer: any) => {
+        if (layer.feature && ids.includes(layer.feature.properties.id)) {
+          // Flash effect
+          const originalStyle = layer.options;
+          layer.setStyle({ 
+            color: '#ffff00', 
+            weight: 4, 
+            fillOpacity: 0.8 
+          });
+          
+          setTimeout(() => {
+            layer.setStyle(originalStyle);
+          }, 2000);
+        }
+      });
+    }
+  };
+
+  const highlightAssets = (ids: number[]) => {
+    console.log('Highlighting assets:', ids);
+    
+    if (markersLayer) {
+      markersLayer.eachLayer((marker: any) => {
+        const assetId = marker.options?.assetId;
+        if (assetId && ids.includes(assetId)) {
+          // Flash effect for markers
+          const originalIcon = marker.getIcon();
+          
+          // Create highlighted icon
+          const highlightIcon = L.divIcon({
+            html: `<div style="background: yellow; border-radius: 50%; padding: 4px;">${originalIcon.options.html || '📍'}</div>`,
+            className: 'highlight-marker',
+            iconSize: [32, 32]
+          });
+          
+          marker.setIcon(highlightIcon);
+          
+          setTimeout(() => {
+            marker.setIcon(originalIcon);
+          }, 2000);
+        }
+      });
+    }
+  };
+
+  const zoomToFeatures = (ids: number[], layer: string) => {
+    // Basic zoom implementation
+    console.log(`Zooming to ${layer} features:`, ids);
+    // This would calculate bounds of the features and zoom to them
+  };
+
   return (
     <>
       <div className="md:w-2/3 lg:w-3/4 relative order-1 md:order-2 h-[60vh] md:h-auto">
@@ -398,6 +496,9 @@ const MapView: React.FC = () => {
         </div>
         {/* Position MapLegend as a direct child of the container div for better positioning */}
         <MapLegend />
+        
+        {/* AI Chat Box */}
+        <AIChatBox map={map} onMapAction={handleMapAction} />
       </div>
 
       {/* Risk Detail Modal - rendered at the root level for proper z-index stacking */}

@@ -1,0 +1,289 @@
+import React, { useState, useRef, useEffect } from 'react';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { ScrollArea } from '@/components/ui/scroll-area';
+import { Separator } from '@/components/ui/separator';
+import { Badge } from '@/components/ui/badge';
+import { MessageCircle, Send, Bot, User, AlertCircle, MapPin } from 'lucide-react';
+import { useAppContext } from '@/contexts/AppContext';
+import { apiRequest } from '@/lib/queryClient';
+import { useToast } from '@/hooks/use-toast';
+
+interface ChatMessage {
+  id: string;
+  type: 'user' | 'bot';
+  content: string;
+  timestamp: Date;
+  action?: {
+    type: 'highlight' | 'zoom' | 'summarise';
+    layer: string;
+    ids: number[];
+    summary?: string;
+  };
+}
+
+interface AIChatBoxProps {
+  map: L.Map | null;
+  onMapAction?: (action: ChatMessage['action']) => void;
+}
+
+const AIChatBox: React.FC<AIChatBoxProps> = ({ map, onMapAction }) => {
+  const [isOpen, setIsOpen] = useState(false);
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [inputValue, setInputValue] = useState('');
+  const [isLoading, setIsLoading] = useState(false);
+  const [isInitialized, setIsInitialized] = useState(false);
+  const { state } = useAppContext();
+  const { toast } = useToast();
+  const messagesEndRef = useRef<HTMLDivElement>(null);
+
+  const scrollToBottom = () => {
+    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+  };
+
+  useEffect(() => {
+    scrollToBottom();
+  }, [messages]);
+
+  // Initialize chat with welcome message
+  useEffect(() => {
+    if (!isInitialized) {
+      setMessages([{
+        id: '1',
+        type: 'bot',
+        content: 'Hello! I\'m your AI assistant for Porto Alegre risk analysis. Ask me questions like:\n\n• "Which schools are in high flood risk zones?"\n• "Show me hospitals near landslide areas"\n• "What\'s the risk level in Vila Morro da Cruz?"',
+        timestamp: new Date()
+      }]);
+      setIsInitialized(true);
+    }
+  }, [isInitialized]);
+
+  const getCurrentBBox = (): [number, number, number, number] | undefined => {
+    if (!map) return undefined;
+    
+    const bounds = map.getBounds();
+    return [
+      bounds.getWest(),
+      bounds.getSouth(), 
+      bounds.getEast(),
+      bounds.getNorth()
+    ];
+  };
+
+  const handleSendMessage = async () => {
+    if (!inputValue.trim() || isLoading) return;
+
+    const userMessage: ChatMessage = {
+      id: Date.now().toString(),
+      type: 'user',
+      content: inputValue,
+      timestamp: new Date()
+    };
+
+    setMessages(prev => [...prev, userMessage]);
+    setInputValue('');
+    setIsLoading(true);
+
+    try {
+      const bbox = getCurrentBBox();
+      
+      const response = await fetch('/api/chat/query', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          query: inputValue,
+          bbox
+        })
+      });
+
+      if (!response.ok) {
+        throw new Error(`HTTP error! status: ${response.status}`);
+      }
+
+      const data = await response.json();
+
+      const botMessage: ChatMessage = {
+        id: (Date.now() + 1).toString(),
+        type: 'bot',
+        content: data.summary || 'I found some relevant information on the map.',
+        timestamp: new Date(),
+        action: data
+      };
+
+      setMessages(prev => [...prev, botMessage]);
+
+      // Execute map action
+      if (onMapAction && data) {
+        onMapAction(data);
+      }
+
+    } catch (error) {
+      console.error('Chat error:', error);
+      
+      const errorMessage: ChatMessage = {
+        id: (Date.now() + 1).toString(),
+        type: 'bot',
+        content: 'Sorry, I encountered an error processing your request. Please try again.',
+        timestamp: new Date()
+      };
+
+      setMessages(prev => [...prev, errorMessage]);
+      
+      toast({
+        title: "Chat Error",
+        description: "Failed to process your query. Please try again.",
+        variant: "destructive"
+      });
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const handleKeyPress = (e: React.KeyboardEvent) => {
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault();
+      handleSendMessage();
+    }
+  };
+
+  const formatTime = (date: Date) => {
+    return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  };
+
+  const renderAction = (action: ChatMessage['action']) => {
+    if (!action) return null;
+
+    return (
+      <div className="mt-2 p-2 bg-blue-50 rounded-lg border border-blue-200">
+        <div className="flex items-center gap-2 text-sm text-blue-700">
+          <MapPin className="w-4 h-4" />
+          <span className="font-medium">Map Action:</span>
+          <Badge variant="secondary" className="capitalize">
+            {action.type}
+          </Badge>
+        </div>
+        {action.ids.length > 0 && (
+          <div className="text-xs text-blue-600 mt-1">
+            Found {action.ids.length} features in layer: {action.layer}
+          </div>
+        )}
+      </div>
+    );
+  };
+
+  if (!isOpen) {
+    return (
+      <Button
+        onClick={() => setIsOpen(true)}
+        className="fixed bottom-4 left-4 z-[1000] rounded-full w-14 h-14 shadow-lg hover:shadow-xl transition-shadow"
+        size="default"
+      >
+        <MessageCircle className="w-6 h-6" />
+      </Button>
+    );
+  }
+
+  return (
+    <Card className="fixed bottom-4 left-4 z-[1000] w-80 h-96 shadow-xl">
+      <CardHeader className="pb-2">
+        <div className="flex items-center justify-between">
+          <CardTitle className="flex items-center gap-2 text-sm">
+            <Bot className="w-5 h-5 text-blue-600" />
+            AI Risk Assistant
+          </CardTitle>
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => setIsOpen(false)}
+            className="h-6 w-6 p-0"
+          >
+            ×
+          </Button>
+        </div>
+      </CardHeader>
+      
+      <CardContent className="p-0 flex flex-col h-full">
+        <ScrollArea className="flex-1 px-4 pb-2">
+          <div className="space-y-4">
+            {messages.map((message) => (
+              <div
+                key={message.id}
+                className={`flex gap-2 ${message.type === 'user' ? 'justify-end' : 'justify-start'}`}
+              >
+                {message.type === 'bot' && (
+                  <div className="w-6 h-6 rounded-full bg-blue-100 flex items-center justify-center flex-shrink-0 mt-1">
+                    <Bot className="w-3 h-3 text-blue-600" />
+                  </div>
+                )}
+                
+                <div className={`max-w-[70%] ${message.type === 'user' ? 'order-2' : ''}`}>
+                  <div
+                    className={`p-2 rounded-lg text-sm ${
+                      message.type === 'user'
+                        ? 'bg-blue-600 text-white'
+                        : 'bg-gray-100 text-gray-800'
+                    }`}
+                  >
+                    <div className="whitespace-pre-wrap">{message.content}</div>
+                    {renderAction(message.action)}
+                  </div>
+                  <div className="text-xs text-gray-500 mt-1 px-1">
+                    {formatTime(message.timestamp)}
+                  </div>
+                </div>
+
+                {message.type === 'user' && (
+                  <div className="w-6 h-6 rounded-full bg-gray-200 flex items-center justify-center flex-shrink-0 mt-1 order-1">
+                    <User className="w-3 h-3 text-gray-600" />
+                  </div>
+                )}
+              </div>
+            ))}
+            
+            {isLoading && (
+              <div className="flex gap-2 justify-start">
+                <div className="w-6 h-6 rounded-full bg-blue-100 flex items-center justify-center flex-shrink-0 mt-1">
+                  <Bot className="w-3 h-3 text-blue-600" />
+                </div>
+                <div className="bg-gray-100 p-2 rounded-lg text-sm">
+                  <div className="flex gap-1">
+                    <div className="w-2 h-2 bg-gray-400 rounded-full animate-bounce" style={{animationDelay: '0ms'}}></div>
+                    <div className="w-2 h-2 bg-gray-400 rounded-full animate-bounce" style={{animationDelay: '150ms'}}></div>
+                    <div className="w-2 h-2 bg-gray-400 rounded-full animate-bounce" style={{animationDelay: '300ms'}}></div>
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+          <div ref={messagesEndRef} />
+        </ScrollArea>
+        
+        <Separator />
+        
+        <div className="p-3">
+          <div className="flex gap-2">
+            <Input
+              value={inputValue}
+              onChange={(e) => setInputValue(e.target.value)}
+              onKeyPress={handleKeyPress}
+              placeholder="Ask about risk zones..."
+              className="flex-1 text-sm"
+              disabled={isLoading}
+            />
+            <Button
+              onClick={handleSendMessage}
+              disabled={!inputValue.trim() || isLoading}
+              size="sm"
+              className="px-3"
+            >
+              <Send className="w-4 h-4" />
+            </Button>
+          </div>
+        </div>
+      </CardContent>
+    </Card>
+  );
+};
+
+export default AIChatBox;
