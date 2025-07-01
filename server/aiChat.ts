@@ -299,7 +299,22 @@ export class AIChatService {
         }));
       } else {
         // Use in-memory search with simple similarity
-        const searchResults = this.searchInMemory(queryEmbedding.data[0].embedding, filter);
+        let searchResults = this.searchInMemory(queryEmbedding.data[0].embedding, filter);
+        
+        // Prioritize asset data for infrastructure queries
+        const isAssetQuery = /school|hospital|education|healthcare|facility|institution|building|infrastructure|asset|critical/i.test(userQuery);
+        if (isAssetQuery) {
+          // Filter and prioritize asset documents
+          const assetResults = searchResults.filter(r => r.payload.layer === 'critical_assets');
+          const riskResults = searchResults.filter(r => r.payload.layer !== 'critical_assets');
+          
+          if (assetResults.length > 0) {
+            // Prioritize asset results by putting them first
+            searchResults = [...assetResults, ...riskResults.slice(0, Math.max(0, 5 - assetResults.length))];
+            console.log(`🏫 Prioritized ${assetResults.length} asset documents for infrastructure query`);
+          }
+        }
+        
         contextDocs = searchResults.map(result => ({
           content: result.payload?.content,
           feature_id: result.payload?.feature_id,
