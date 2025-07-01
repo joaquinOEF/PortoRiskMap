@@ -115,6 +115,7 @@ This is a web application designed to showcase climate risk insights specificall
 - **Contextual Responses**: AI considers current map viewport for relevant results
 - **Action Execution**: Map automatically highlights or zooms based on AI responses
 - **Visual Feedback**: Temporary highlighting with color changes and animations
+- **Geographic Intelligence**: AI understands Porto Alegre's spatial layout for accurate directional queries (north/south/east/west)
 
 ## Changelog
 
@@ -122,6 +123,7 @@ This is a web application designed to showcase climate risk insights specificall
 Changelog:
 - July 01, 2025. Initial setup
 - July 01, 2025. Added AI chat system with OpenAI integration, vector search, and map highlighting
+- July 01, 2025. Enhanced AI system with geographic intelligence for Porto Alegre directional queries
 ```
 
 ## User Preferences
