@@ -94,11 +94,34 @@ This is a web application designed to showcase climate risk insights specificall
 - **Migrations**: Automated schema versioning and deployment
 - **Connection**: Environment-based database URL configuration
 
+## AI Chat System
+
+### Implementation
+- **Natural Language Queries**: Users can ask questions like "Which schools are in high flood risk zones?"
+- **Vector Search**: OpenAI embeddings with in-memory similarity search for geospatial data
+- **Structured Responses**: AI returns JSON actions (highlight, zoom, summarise) with feature IDs
+- **Map Integration**: Automatic highlighting and visual feedback on query results
+- **Real-time Indexing**: 1,022+ geospatial features indexed from GeoJSON files at startup
+
+### Data Processing Pipeline
+1. **GeoJSON Ingestion**: Processes flood and landslide risk zone files from `client/public/data`
+2. **Feature Extraction**: Creates descriptive text for each polygon with area, risk level, and metadata
+3. **Spatial Indexing**: Generates spatial hash keys for geographic filtering
+4. **Vector Embedding**: OpenAI text embeddings for semantic similarity search
+5. **Hybrid Retrieval**: Combines text search with geographic bounding box filters
+
+### Chat Interface
+- **Floating Chat Button**: Bottom-left corner of map interface
+- **Contextual Responses**: AI considers current map viewport for relevant results
+- **Action Execution**: Map automatically highlights or zooms based on AI responses
+- **Visual Feedback**: Temporary highlighting with color changes and animations
+
 ## Changelog
 
 ```
 Changelog:
 - July 01, 2025. Initial setup
+- July 01, 2025. Added AI chat system with OpenAI integration, vector search, and map highlighting
 ```
 
 ## User Preferences
