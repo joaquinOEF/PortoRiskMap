@@ -492,6 +492,9 @@ const MapView: React.FC = () => {
         
         {/* Asset Indexer for AI Chat */}
         <AssetIndexer assets={assets} />
+        
+        {/* Map Highlighter for AI actions */}
+        <MapHighlighter map={map} action={currentMapAction} />
       </div>
 
       {/* Risk Detail Modal - rendered at the root level for proper z-index stacking */}
