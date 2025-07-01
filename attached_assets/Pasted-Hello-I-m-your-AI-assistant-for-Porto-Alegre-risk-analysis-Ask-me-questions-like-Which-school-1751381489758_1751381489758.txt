@@ -1,0 +1,68 @@
+Hello! I'm your AI assistant for Porto Alegre risk analysis. Ask me questions like:
+
+• "Which schools are in high flood risk zones?"
+• "Show me hospitals near landslide areas"
+• "What's the risk level in Vila Morro da Cruz?"
+11:47 AM
+Give me 8 schools in flood risk zones
+11:47 AM
+Here are 8 schools in Porto Alegre located in high flood risk zones:
+
+1. **Unnamed Asset**
+   - Coordinates: -29.9997061, -51.2031311
+   - Flood Risk: High
+   - Landslide Risk: Low
+
+2. **Unnamed Asset**
+   - Coordinates: -29.9865898, -51.1578114
+   - Flood Risk: High
+   - Landslide Risk: Low
+
+3. **Unnamed Asset**
+   - Coordinates: -29.9929827, -51.1922962
+   - Flood Risk: High
+   - Landslide Risk: Low
+
+4. **Unnamed Asset**
+   - Coordinates: -30.0426841, -51.2031145
+   - Flood Risk: High
+   - Landslide Risk: Low
+
+5. **Unnamed Asset**
+   - Coordinates: -30.0402551, -51.2073099
+   - Flood Risk: High
+   - Landslide Risk: Low
+
+6. **Unnamed Asset**
+   - Coordinates: -30.0353354, -51.2335302
+   - Flood Risk: High
+   - Landslide Risk: Low
+
+7. **Unnamed Asset**
+   - Coordinates: -30.0157447, -51.2120367
+   - Flood Risk: High
+   - Landslide Risk: Low
+
+8. **Unificado Zona Sul**
+   - Coordinates: -30.108558, -51.2521376
+   - Flood Risk: High
+   - Landslide Risk: Low
+
+These schools are critical educational infrastructures and are all located in areas with high flood risk and low landslide risk.
+Map Action:
+highlight
+Click to highlight on map again
+11:47 AM
+Show me hospitals near landslide areas
+11:49 AM
+The available context does not provide information about hospitals near landslide areas. Please provide more context or data that includes hospitals and their risk levels.
+Map Action:
+highlight
+Click to highlight on map again
+11:49 AM
+What's the risk level in Vila Morro da Cruz?
+11:50 AM
+To provide a detailed risk analysis for Vila Morro da Cruz, I need specific data on flood and landslide risks in that area. Please provide the relevant context or data, and I will analyze it for you.
+Map Action:
+summarise
+Click to highlight on map again

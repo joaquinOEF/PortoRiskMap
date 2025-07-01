@@ -302,81 +302,79 @@ export class AIChatService {
         // Use in-memory search with simple similarity
         let searchResults = this.searchInMemory(queryEmbedding.data[0].embedding, filter);
         
-        // Prioritize asset data for infrastructure queries
+        // Enhanced query analysis for more flexible matching
         const isSchoolQuery = /school|education|educational|institution|university|college|creche|escola|colégio/i.test(userQuery);
-        const isHospitalQuery = /hospital|healthcare|health|medical|clinic|clinica|saúde/i.test(userQuery);
+        const isHospitalQuery = /hospital|healthcare|health|medical|clinic|clinica|saúde|emergency/i.test(userQuery);
         const isAssetQuery = isSchoolQuery || isHospitalQuery || /facility|institution|building|infrastructure|asset|critical/i.test(userQuery);
+        const isAreaQuery = /neighborhood|area|zone|region|vila|bairro|district|locality/i.test(userQuery) || /risk.*level|level.*risk/i.test(userQuery);
+        const isRiskQuery = /flood|landslide|risk|hazard|danger|vulnerable|safety/i.test(userQuery);
         
-        if (isAssetQuery) {
-          // Debug: Log search result layers
+        // More flexible approach: combine different data sources
+        let finalSearchResults = searchResults;
+        
+        if (isAssetQuery || isRiskQuery) {
+          // Log search result layers for debugging
           const layerCounts = searchResults.reduce((acc, r) => {
             acc[r.payload.layer] = (acc[r.payload.layer] || 0) + 1;
             return acc;
           }, {} as Record<string, number>);
           console.log(`🔍 Search results by layer:`, layerCounts);
           
-          // Filter and prioritize asset documents
+          // Smart asset filtering: less restrictive, more comprehensive
           let assetResults = searchResults.filter(r => r.payload.layer === 'critical_assets');
-          console.log(`📍 Found ${assetResults.length} asset documents in search results`);
+          let riskResults = searchResults.filter(r => r.payload.layer !== 'critical_assets');
           
-          // Further filter by specific asset type if query is specific
-          if (isSchoolQuery && !isHospitalQuery) {
-            assetResults = assetResults.filter(r => r.payload.properties?.is_school || r.payload.properties?.type === 'education');
-            console.log(`🏫 Filtering for schools only: found ${assetResults.length} schools`);
-          } else if (isHospitalQuery && !isSchoolQuery) {
-            assetResults = assetResults.filter(r => r.payload.properties?.is_hospital || r.payload.properties?.type === 'healthcare');
-            console.log(`🏥 Filtering for hospitals only: found ${assetResults.length} hospitals`);
-          }
-          
-          const riskResults = searchResults.filter(r => r.payload.layer !== 'critical_assets');
-          
-          if (assetResults.length > 0) {
-            // Prioritize asset results by putting them first
-            searchResults = [...assetResults, ...riskResults.slice(0, Math.max(0, 5 - assetResults.length))];
-            console.log(`🏫 Prioritized ${assetResults.length} asset documents for infrastructure query`);
-          } else {
-            // If no assets found, boost asset layer search
-            console.log(`⚠️ No asset documents found in similarity search results. Manually searching for assets...`);
-            const allAssets = inMemoryStore.filter(r => r.payload.layer === 'critical_assets');
-            if (isSchoolQuery) {
-              let schools = allAssets.filter(r => r.payload.properties?.is_school || r.payload.properties?.type === 'education');
-              console.log(`🔍 Manual search: Found ${schools.length} schools total in store`);
+          // For infrastructure queries, try multiple strategies
+          if (isAssetQuery) {
+            console.log(`📍 Found ${assetResults.length} asset documents in search results`);
+            
+            // More flexible asset type filtering
+            if (isSchoolQuery && !isHospitalQuery) {
+              assetResults = assetResults.filter(r => 
+                r.payload.properties?.is_school || 
+                r.payload.properties?.type === 'education' ||
+                /school|education|university|college|creche/i.test(r.payload.properties?.name || '')
+              );
+              console.log(`🏫 Filtered for education facilities: ${assetResults.length} found`);
+            } else if (isHospitalQuery && !isSchoolQuery) {
+              assetResults = assetResults.filter(r => 
+                r.payload.properties?.is_hospital || 
+                r.payload.properties?.type === 'healthcare' ||
+                r.payload.properties?.type === 'hospital' ||
+                /hospital|clinic|health|medical|emergency|saúde/i.test(r.payload.properties?.name || '')
+              );
+              console.log(`🏥 Filtered for healthcare facilities: ${assetResults.length} found`);
+            }
+            
+            // If no assets found in similarity search, do comprehensive manual search
+            if (assetResults.length === 0) {
+              console.log(`⚠️ No asset documents found in similarity search. Doing comprehensive manual search...`);
+              const allAssets = inMemoryStore.filter(r => r.payload.layer === 'critical_assets');
               
-              // Filter for high risk schools if query mentions flood/high risk
-              const isHighFloodRiskQuery = /high.*flood|flood.*high|high.*risk.*flood|flood.*risk.*high/i.test(userQuery);
-              if (isHighFloodRiskQuery) {
-                const highRiskSchools = schools.filter(r => r.payload.properties?.flood_risk === 'high' || r.payload.properties?.combined_risk === 'high');
-                console.log(`🌊 Filtered for high flood risk schools: ${highRiskSchools.length} found`);
-                
-                // If we need more results and user asked for a specific number, include medium risk too
-                if (highRiskSchools.length < 8 && /\d+/.test(userQuery)) {
-                  const mediumRiskSchools = schools.filter(r => 
-                    (r.payload.properties?.flood_risk === 'medium' || r.payload.properties?.combined_risk === 'medium') &&
-                    !highRiskSchools.some(h => h.payload.feature_id === r.payload.feature_id)
-                  );
-                  schools = [...highRiskSchools, ...mediumRiskSchools];
-                  console.log(`🌊 Added ${mediumRiskSchools.length} medium flood risk schools for total: ${schools.length}`);
-                } else {
-                  schools = highRiskSchools;
-                }
-              }
-              
-              // Take more schools to provide comprehensive results
-              if (schools.length > 0) {
-                // Sort by similarity score to get most relevant first
-                const schoolsWithScores = schools.map(school => ({
-                  ...school,
-                  score: this.cosineSimilarity(queryEmbedding.data[0].embedding, school.vector)
-                })).sort((a, b) => b.score - a.score);
-                
-                searchResults = schoolsWithScores.slice(0, Math.min(15, schoolsWithScores.length));
-                console.log(`📚 Selected ${searchResults.length} schools for response`);
+              if (isSchoolQuery) {
+                assetResults = this.findSchools(allAssets, userQuery, queryEmbedding.data[0].embedding);
+              } else if (isHospitalQuery) {
+                assetResults = this.findHospitals(allAssets, userQuery, queryEmbedding.data[0].embedding);
+              } else {
+                // General asset search
+                assetResults = allAssets.slice(0, 15);
               }
             }
+            
+            // Combine assets with relevant risk zone data
+            finalSearchResults = [...assetResults, ...riskResults.slice(0, Math.max(0, 15 - assetResults.length))];
+            console.log(`🎯 Combined search: ${assetResults.length} assets + ${Math.min(riskResults.length, 15 - assetResults.length)} risk zones`);
+          } else if (isAreaQuery) {
+            // For area/neighborhood queries, prioritize risk zone data
+            console.log(`🗺️ Area query detected, prioritizing risk zone data`);
+            finalSearchResults = [...riskResults.slice(0, 10), ...assetResults.slice(0, 5)];
+          } else {
+            // General search: balanced mix
+            finalSearchResults = searchResults.slice(0, 15);
           }
         }
         
-        contextDocs = searchResults.map(result => ({
+        contextDocs = finalSearchResults.map(result => ({
           content: result.payload?.content,
           feature_id: result.payload?.feature_id,
           layer: result.payload?.layer,
@@ -621,6 +619,96 @@ export class AIChatService {
       console.error("Error processing assets with risk analysis:", error);
       return 0;
     }
+  }
+
+  private findSchools(allAssets: any[], userQuery: string, queryEmbedding: number[]): any[] {
+    let schools = allAssets.filter(r => 
+      r.payload.properties?.is_school || 
+      r.payload.properties?.type === 'education' ||
+      /school|education|university|college|creche/i.test(r.payload.properties?.name || '')
+    );
+    console.log(`🔍 Manual search: Found ${schools.length} schools total in store`);
+    
+    // Smart risk filtering based on query context
+    if (/high.*risk|high.*flood|high.*landslide/i.test(userQuery)) {
+      schools = schools.filter(r => 
+        r.payload.properties?.flood_risk === 'high' || 
+        r.payload.properties?.landslide_risk === 'high' ||
+        r.payload.properties?.combined_risk === 'high'
+      );
+      console.log(`🌊 Filtered for high risk schools: ${schools.length} found`);
+    } else if (/medium.*risk|medium.*flood|medium.*landslide/i.test(userQuery)) {
+      schools = schools.filter(r => 
+        r.payload.properties?.flood_risk === 'medium' || 
+        r.payload.properties?.landslide_risk === 'medium' ||
+        r.payload.properties?.combined_risk === 'medium'
+      );
+      console.log(`🌊 Filtered for medium risk schools: ${schools.length} found`);
+    } else if (/flood/i.test(userQuery)) {
+      schools = schools.filter(r => 
+        r.payload.properties?.flood_risk === 'high' || 
+        r.payload.properties?.flood_risk === 'medium'
+      );
+      console.log(`🌊 Filtered for flood risk schools: ${schools.length} found`);
+    } else if (/landslide/i.test(userQuery)) {
+      schools = schools.filter(r => 
+        r.payload.properties?.landslide_risk === 'high' || 
+        r.payload.properties?.landslide_risk === 'medium'
+      );
+      console.log(`🗻 Filtered for landslide risk schools: ${schools.length} found`);
+    }
+    
+    // Sort by similarity and take top results
+    const schoolsWithScores = schools.map(school => ({
+      ...school,
+      score: this.cosineSimilarity(queryEmbedding, school.vector)
+    })).sort((a, b) => b.score - a.score);
+    
+    const result = schoolsWithScores.slice(0, Math.min(15, schoolsWithScores.length));
+    console.log(`📚 Selected ${result.length} schools for response`);
+    return result;
+  }
+
+  private findHospitals(allAssets: any[], userQuery: string, queryEmbedding: number[]): any[] {
+    let hospitals = allAssets.filter(r => 
+      r.payload.properties?.is_hospital || 
+      r.payload.properties?.type === 'healthcare' ||
+      r.payload.properties?.type === 'hospital' ||
+      /hospital|clinic|health|medical|emergency|saúde/i.test(r.payload.properties?.name || '')
+    );
+    console.log(`🔍 Manual search: Found ${hospitals.length} hospitals total in store`);
+    
+    // Smart risk filtering for hospitals
+    if (/high.*risk|high.*flood|high.*landslide/i.test(userQuery)) {
+      hospitals = hospitals.filter(r => 
+        r.payload.properties?.flood_risk === 'high' || 
+        r.payload.properties?.landslide_risk === 'high' ||
+        r.payload.properties?.combined_risk === 'high'
+      );
+      console.log(`🏥 Filtered for high risk hospitals: ${hospitals.length} found`);
+    } else if (/landslide/i.test(userQuery)) {
+      hospitals = hospitals.filter(r => 
+        r.payload.properties?.landslide_risk === 'high' || 
+        r.payload.properties?.landslide_risk === 'medium'
+      );
+      console.log(`🗻 Filtered for landslide risk hospitals: ${hospitals.length} found`);
+    } else if (/flood/i.test(userQuery)) {
+      hospitals = hospitals.filter(r => 
+        r.payload.properties?.flood_risk === 'high' || 
+        r.payload.properties?.flood_risk === 'medium'
+      );
+      console.log(`🌊 Filtered for flood risk hospitals: ${hospitals.length} found`);
+    }
+    
+    // Sort by similarity and take top results
+    const hospitalsWithScores = hospitals.map(hospital => ({
+      ...hospital,
+      score: this.cosineSimilarity(queryEmbedding, hospital.vector)
+    })).sort((a, b) => b.score - a.score);
+    
+    const result = hospitalsWithScores.slice(0, Math.min(15, hospitalsWithScores.length));
+    console.log(`🏥 Selected ${result.length} hospitals for response`);
+    return result;
   }
 
   private createAssetRiskAnalysis(asset: any): string {
