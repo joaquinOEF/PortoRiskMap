@@ -10,6 +10,7 @@ import MapLegend from './MapLegend';
 import InfoPanel from './InfoPanel';
 import RiskDetailModal from './RiskDetailModal';
 import AIChatBox from './AIChatBox';
+import AssetIndexer from './AssetIndexer';
 import { aiChatIndexingService } from '@/lib/aiChatService';
 
 const MapView: React.FC = () => {
@@ -502,6 +503,9 @@ const MapView: React.FC = () => {
         
         {/* AI Chat Box */}
         <AIChatBox map={map} onMapAction={handleMapAction} />
+        
+        {/* Asset Indexer for AI Chat */}
+        <AssetIndexer assets={assets} />
       </div>
 
       {/* Risk Detail Modal - rendered at the root level for proper z-index stacking */}

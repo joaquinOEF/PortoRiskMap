@@ -12,6 +12,46 @@ export async function registerRoutes(app: Express): Promise<Server> {
   console.log("Indexing GeoJSON data for AI chat...");
   const indexedCount = await indexDemoLayers();
   console.log(`Indexed ${indexedCount} geospatial features for AI queries`);
+  
+  // Also index OpenStreetMap assets as school/hospital data
+  app.post('/api/chat/index-assets', async (req, res) => {
+    try {
+      const { assets } = req.body;
+      
+      if (!assets || !Array.isArray(assets)) {
+        return res.status(400).json({ error: 'Assets array is required' });
+      }
+
+      // Convert assets to GeoJSON format for indexing
+      const assetGeoJSON = {
+        type: "FeatureCollection",
+        features: assets.map((asset: any, index: number) => ({
+          type: "Feature",
+          properties: {
+            id: asset.id || index,
+            name: asset.name,
+            type: asset.type,
+            flood_risk: asset.floodRisk,
+            landslide_risk: asset.landslideRisk,
+            combined_risk: asset.floodRisk === 'high' || asset.landslideRisk === 'high' ? 'high' : 'medium'
+          },
+          geometry: {
+            type: "Point",
+            coordinates: [asset.location.lng, asset.location.lat]
+          }
+        }))
+      };
+
+      const processedCount = await aiChatService.processGeoJSON(assetGeoJSON, 'assets');
+      res.json({ 
+        success: true, 
+        message: `Processed ${processedCount} assets for AI chat` 
+      });
+    } catch (error) {
+      console.error('Asset indexing error:', error);
+      res.status(500).json({ error: 'Failed to index assets' });
+    }
+  });
 
   // AI Chat Routes
   app.post('/api/chat/query', async (req, res) => {

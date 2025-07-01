@@ -130,10 +130,27 @@ export class AIChatService {
 
   private createFeatureDescription(feature: any, layerName: string): string {
     const props = feature.properties || {};
+    const area = turf.area(feature);
     
-    if (layerName === "flood" || layerName === "landslide") {
-      const area = turf.area(feature);
-      return `${layerName} risk polygon, neighbourhood=${props.neighbourhood || 'unknown'}, ` +
+    // Handle different GeoJSON data formats
+    if (layerName.includes("flood") || layerName.includes("landslide")) {
+      // For the basic flood/landslide files
+      const riskLevel = props.classfication || props.classification || 
+                       props.risk_score || layerName.split('_')[1] || 'unknown';
+      const hazardType = props.Hazard || props.hazard || props.hazard_en || 
+                        (layerName.includes("flood") ? "Flooding" : "Landslide");
+      const municipality = props.muncipality || props.municipality || 'Porto Alegre';
+      
+      return `${hazardType} risk zone, risk_level=${riskLevel}, ` +
+             `municipality=${municipality}, area_m2=${Math.round(area)}, ` +
+             `neighbourhood=${props.neighbourhood || 'unspecified'}, ` +
+             `buildings=${props.amount_buildings || 'unknown'}, ` +
+             `people_at_risk=${props.number_of_people || 'unknown'}`;
+    }
+    
+    // For detailed hazard data with neighborhood info
+    if (props.neighbourhood || props.risk_score) {
+      return `detailed risk polygon, neighbourhood=${props.neighbourhood || 'unknown'}, ` +
              `risk_score=${props.risk_score || 'unknown'}, ` +
              `hazard=${props.hazard || props.hazard_en || 'unknown'}, ` +
              `area_m2=${Math.round(area)}, ` +
