@@ -1,13 +1,26 @@
 import OpenAI from "openai";
 import { QdrantClient } from "@qdrant/js-client-rest";
-import { geoToH3, polyfill } from "h3-js";
 import * as turf from "@turf/turf";
 
 // the newest OpenAI model is "gpt-4o" which was released May 13, 2024. do not change this unless explicitly requested by the user
 const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
 
-// Initialize Qdrant client with in-memory storage
-const qdrant = new QdrantClient({ url: "http://localhost:6333" });
+// In-memory storage for features when Qdrant is not available
+interface InMemoryFeature {
+  id: string;
+  vector: number[];
+  payload: any;
+}
+
+let inMemoryStore: InMemoryFeature[] = [];
+let useInMemory = false;
+
+// Simple H3 alternative using grid-based spatial indexing
+function simpleGeoHash(lat: number, lng: number, precision: number = 7): string {
+  const latBin = Math.floor((lat + 90) * Math.pow(10, precision / 2));
+  const lngBin = Math.floor((lng + 180) * Math.pow(10, precision / 2));
+  return `${latBin}_${lngBin}`;
+}
 
 interface GeoFeatureDoc {
   id: string;
@@ -45,26 +58,33 @@ const mapActionSchema = {
 
 export class AIChatService {
   private collectionName = "porto_alegre_features";
+  private qdrant: QdrantClient | null = null;
 
   async initializeQdrant() {
     try {
-      // Create collection if it doesn't exist
-      const collections = await qdrant.getCollections();
+      // Try to initialize Qdrant client
+      this.qdrant = new QdrantClient({ url: "http://localhost:6333" });
+      
+      // Test connection
+      const collections = await this.qdrant.getCollections();
       const collectionExists = collections.collections?.some(
-        col => col.name === this.collectionName
+        (col: any) => col.name === this.collectionName
       );
 
       if (!collectionExists) {
-        await qdrant.createCollection(this.collectionName, {
+        await this.qdrant.createCollection(this.collectionName, {
           vectors: {
             size: 1536, // OpenAI embedding dimension
             distance: "Cosine"
           }
         });
       }
+      
+      console.log("Qdrant initialized successfully");
     } catch (error) {
-      console.error("Error initializing Qdrant:", error);
-      // For development, we'll use in-memory fallback
+      console.error("Error initializing Qdrant, using in-memory storage:", error);
+      this.qdrant = null;
+      useInMemory = true;
     }
   }
 
@@ -80,8 +100,8 @@ export class AIChatService {
         const centroid = turf.centroid(feature);
         const [lng, lat] = centroid.geometry.coordinates;
 
-        // Generate H3 key
-        const h3Key = h3.geoToH3(lat, lng, 7);
+        // Generate spatial hash key
+        const h3Key = simpleGeoHash(lat, lng, 7);
 
         // Create descriptive content
         const content = this.createFeatureDescription(feature, layerName);
@@ -138,7 +158,7 @@ export class AIChatService {
           input: batch.map(doc => doc.content)
         });
 
-        // Prepare points for Qdrant
+        // Prepare points for storage
         const points = batch.map((doc, idx) => ({
           id: doc.id,
           vector: embeddings.data[idx].embedding,
@@ -153,10 +173,15 @@ export class AIChatService {
           }
         }));
 
-        await qdrant.upsert(this.collectionName, {
-          wait: true,
-          points
-        });
+        if (this.qdrant) {
+          await this.qdrant.upsert(this.collectionName, {
+            wait: true,
+            points
+          });
+        } else {
+          // Store in memory
+          inMemoryStore.push(...points);
+        }
       }
     } catch (error) {
       console.error("Error embedding and storing documents:", error);
@@ -187,21 +212,33 @@ export class AIChatService {
         }
       }
 
-      // Search for relevant features
-      const searchResult = await qdrant.search(this.collectionName, {
-        vector: queryEmbedding.data[0].embedding,
-        limit: 10,
-        with_payload: true,
-        filter
-      });
+      let contextDocs: any[] = [];
 
-      // Prepare context for OpenAI
-      const contextDocs = searchResult.map(result => ({
-        content: result.payload?.content,
-        feature_id: result.payload?.feature_id,
-        layer: result.payload?.layer,
-        properties: result.payload?.properties
-      }));
+      if (this.qdrant) {
+        // Search using Qdrant
+        const searchResult = await this.qdrant.search(this.collectionName, {
+          vector: queryEmbedding.data[0].embedding,
+          limit: 10,
+          with_payload: true,
+          filter
+        });
+
+        contextDocs = searchResult.map((result: any) => ({
+          content: result.payload?.content,
+          feature_id: result.payload?.feature_id,
+          layer: result.payload?.layer,
+          properties: result.payload?.properties
+        }));
+      } else {
+        // Use in-memory search with simple similarity
+        const searchResults = this.searchInMemory(queryEmbedding.data[0].embedding, filter);
+        contextDocs = searchResults.map(result => ({
+          content: result.payload?.content,
+          feature_id: result.payload?.feature_id,
+          layer: result.payload?.layer,
+          properties: result.payload?.properties
+        }));
+      }
 
       // Generate response using OpenAI
       const response = await this.generateResponse(userQuery, contextDocs);
@@ -222,22 +259,48 @@ export class AIChatService {
     const [west, south, east, north] = bbox;
     
     try {
-      // Create polygon from bbox
-      const polygon = [
-        [west, south],
-        [east, south], 
-        [east, north],
-        [west, north],
-        [west, south]
-      ];
-
-      // Convert to H3 cells
-      const h3Cells = h3.polyfill(polygon, 7, true);
-      return h3Cells;
+      // Generate spatial hash keys for the bbox area
+      const cellSize = 0.01; // Approximate cell size
+      const cells: string[] = [];
+      
+      for (let lat = south; lat < north; lat += cellSize) {
+        for (let lng = west; lng < east; lng += cellSize) {
+          cells.push(simpleGeoHash(lat, lng, 7));
+        }
+      }
+      
+      return Array.from(new Set(cells)); // Remove duplicates
     } catch (error) {
-      console.error("Error converting bbox to H3:", error);
+      console.error("Error converting bbox to spatial cells:", error);
       return [];
     }
+  }
+
+  private searchInMemory(queryVector: number[], filter: any): any[] {
+    // Simple cosine similarity search
+    const results = inMemoryStore
+      .map(item => ({
+        ...item,
+        score: this.cosineSimilarity(queryVector, item.vector)
+      }))
+      .filter(item => {
+        // Apply filter if provided
+        if (filter?.must?.[0]?.match?.any) {
+          return filter.must[0].match.any.includes(item.payload?.h3_key);
+        }
+        return true;
+      })
+      .sort((a, b) => b.score - a.score)
+      .slice(0, 10);
+
+    return results;
+  }
+
+  private cosineSimilarity(a: number[], b: number[]): number {
+    const dotProduct = a.reduce((sum, ai, i) => sum + ai * b[i], 0);
+    const magnitudeA = Math.sqrt(a.reduce((sum, ai) => sum + ai * ai, 0));
+    const magnitudeB = Math.sqrt(b.reduce((sum, bi) => sum + bi * bi, 0));
+    return dotProduct / (magnitudeA * magnitudeB);
   }
 
   private async generateResponse(userQuery: string, contextDocs: any[]): Promise<MapAction> {
