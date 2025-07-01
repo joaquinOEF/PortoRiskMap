@@ -342,8 +342,11 @@ export class AIChatService {
       {
         role: "system" as const,
         content: "You are FlowAtlas, a map copilot for Porto Alegre risk visualization. " +
-                "Analyze the provided geospatial documents and respond with appropriate map actions. " +
-                "Always cite feature IDs and respect the JSON schema. Focus on flood and landslide risks."
+                "You have access to TWO types of data: 1) Flood and landslide risk ZONES (from GeoJSON files), " +
+                "and 2) Critical ASSETS like schools, hospitals (from OpenStreetMap). " +
+                "When analyzing spatial relationships, consider that assets can be LOCATED WITHIN risk zones. " +
+                "For queries about 'schools in high flood risk zones', look for assets with high flood risk AND type education. " +
+                "Always cite feature IDs and provide specific map actions. Be precise about spatial relationships."
       },
       {
         role: "user" as const,
