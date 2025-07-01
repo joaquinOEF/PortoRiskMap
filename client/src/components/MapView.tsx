@@ -11,6 +11,7 @@ import InfoPanel from './InfoPanel';
 import RiskDetailModal from './RiskDetailModal';
 import AIChatBox from './AIChatBox';
 import AssetIndexer from './AssetIndexer';
+import MapHighlighter from './MapHighlighter';
 import { aiChatIndexingService } from '@/lib/aiChatService';
 
 const MapView: React.FC = () => {
@@ -411,27 +412,12 @@ const MapView: React.FC = () => {
 
   // Handle AI chat map actions
   const handleMapAction = (action: any) => {
-    if (!map || !highlightLayer) return;
-
-    // Clear previous highlights
-    highlightLayer.clearLayers();
-
-    if (action.action === 'highlight' && action.ids.length > 0) {
-      // Flash the highlighted areas
-      setTimeout(() => {
-        if (action.layer === 'flood' || action.layer === 'landslide') {
-          // Highlight risk zones
-          highlightRiskZones(action.ids, action.layer);
-        } else {
-          // Highlight assets
-          highlightAssets(action.ids);
-        }
-      }, 100);
-    } else if (action.action === 'zoom' && action.ids.length > 0) {
-      // Zoom to the areas
-      zoomToFeatures(action.ids, action.layer);
-    }
+    console.log('🎯 AI Map Action received:', action);
+    setCurrentMapAction(action);
   };
+
+  // Simplified map action handler - pass actions to MapHighlighter
+  const [currentMapAction, setCurrentMapAction] = useState<any>(null);
 
   const highlightRiskZones = (ids: number[], layer: string) => {
     // This would need to match with the actual GeoJSON data structure
