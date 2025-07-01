@@ -339,11 +339,38 @@ export class AIChatService {
             console.log(`⚠️ No asset documents found in similarity search results. Manually searching for assets...`);
             const allAssets = inMemoryStore.filter(r => r.payload.layer === 'critical_assets');
             if (isSchoolQuery) {
-              const schools = allAssets.filter(r => r.payload.properties?.is_school || r.payload.properties?.type === 'education');
+              let schools = allAssets.filter(r => r.payload.properties?.is_school || r.payload.properties?.type === 'education');
               console.log(`🔍 Manual search: Found ${schools.length} schools total in store`);
-              // Take top schools by similarity if we have them
+              
+              // Filter for high risk schools if query mentions flood/high risk
+              const isHighFloodRiskQuery = /high.*flood|flood.*high|high.*risk.*flood|flood.*risk.*high/i.test(userQuery);
+              if (isHighFloodRiskQuery) {
+                const highRiskSchools = schools.filter(r => r.payload.properties?.flood_risk === 'high' || r.payload.properties?.combined_risk === 'high');
+                console.log(`🌊 Filtered for high flood risk schools: ${highRiskSchools.length} found`);
+                
+                // If we need more results and user asked for a specific number, include medium risk too
+                if (highRiskSchools.length < 8 && /\d+/.test(userQuery)) {
+                  const mediumRiskSchools = schools.filter(r => 
+                    (r.payload.properties?.flood_risk === 'medium' || r.payload.properties?.combined_risk === 'medium') &&
+                    !highRiskSchools.some(h => h.payload.feature_id === r.payload.feature_id)
+                  );
+                  schools = [...highRiskSchools, ...mediumRiskSchools];
+                  console.log(`🌊 Added ${mediumRiskSchools.length} medium flood risk schools for total: ${schools.length}`);
+                } else {
+                  schools = highRiskSchools;
+                }
+              }
+              
+              // Take more schools to provide comprehensive results
               if (schools.length > 0) {
-                searchResults = schools.slice(0, 5);
+                // Sort by similarity score to get most relevant first
+                const schoolsWithScores = schools.map(school => ({
+                  ...school,
+                  score: this.cosineSimilarity(queryEmbedding.data[0].embedding, school.vector)
+                })).sort((a, b) => b.score - a.score);
+                
+                searchResults = schoolsWithScores.slice(0, Math.min(15, schoolsWithScores.length));
+                console.log(`📚 Selected ${searchResults.length} schools for response`);
               }
             }
           }
@@ -414,7 +441,7 @@ export class AIChatService {
         return true;
       })
       .sort((a, b) => b.score - a.score)
-      .slice(0, 10);
+      .slice(0, 50); // Increased search limit to find more relevant results
 
     return results;
   }
