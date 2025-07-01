@@ -1,13 +1,61 @@
 import type { Express } from "express";
 import { createServer, type Server } from "http";
 import { storage } from "./storage";
+import { aiChatService } from "./aiChat.js";
 
 export async function registerRoutes(app: Express): Promise<Server> {
-  // put application routes here
-  // prefix all routes with /api
+  // Initialize AI chat service
+  await aiChatService.initializeQdrant();
 
-  // use storage to perform CRUD operations on the storage interface
-  // e.g. storage.insertUser(user) or storage.getUserByUsername(username)
+  // AI Chat Routes
+  app.post('/api/chat/query', async (req, res) => {
+    try {
+      const { query, bbox } = req.body;
+      
+      if (!query || typeof query !== 'string') {
+        return res.status(400).json({ error: 'Query is required' });
+      }
+
+      const result = await aiChatService.queryFeatures(query, bbox);
+      res.json(result);
+    } catch (error) {
+      console.error('Chat query error:', error);
+      res.status(500).json({ error: 'Failed to process query' });
+    }
+  });
+
+  app.post('/api/chat/index-geojson', async (req, res) => {
+    try {
+      const { geoJsonData, layerName } = req.body;
+      
+      if (!geoJsonData || !layerName) {
+        return res.status(400).json({ error: 'GeoJSON data and layer name are required' });
+      }
+
+      const processedCount = await aiChatService.processGeoJSON(geoJsonData, layerName);
+      res.json({ 
+        success: true, 
+        message: `Processed ${processedCount} features for layer: ${layerName}` 
+      });
+    } catch (error) {
+      console.error('GeoJSON indexing error:', error);
+      res.status(500).json({ error: 'Failed to index GeoJSON data' });
+    }
+  });
+
+  // Health check for AI service
+  app.get('/api/chat/health', async (req, res) => {
+    try {
+      // Simple health check
+      res.json({ 
+        status: 'healthy',
+        openai: !!process.env.OPENAI_API_KEY,
+        timestamp: new Date().toISOString()
+      });
+    } catch (error) {
+      res.status(500).json({ status: 'unhealthy', error: error.message });
+    }
+  });
 
   const httpServer = createServer(app);
 

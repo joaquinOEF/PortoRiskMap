@@ -1,0 +1,108 @@
+# Porto Alegre Risk Visualizer
+
+## Overview
+
+This is a web application designed to showcase climate risk insights specifically focused on flood and landslide hazards within Porto Alegre, Brazil. The application provides an interactive map interface with risk data visualization for neighborhoods and critical assets, helping users understand and assess climate-related risks in the city.
+
+## System Architecture
+
+### Frontend Architecture
+- **Framework**: React 18 with TypeScript
+- **Build Tool**: Vite for fast development and optimized production builds
+- **Styling**: Tailwind CSS with Radix UI components for consistent design
+- **Maps**: Leaflet for interactive mapping functionality
+- **State Management**: React Context API with useReducer for application state
+- **Routing**: Wouter for lightweight client-side routing
+- **Data Fetching**: TanStack React Query for server state management
+
+### Backend Architecture
+- **Framework**: Express.js with TypeScript
+- **Architecture Pattern**: RESTful API with modular route registration
+- **Development**: Hot module replacement with Vite integration
+- **Storage Interface**: Abstracted storage layer with in-memory implementation
+- **Error Handling**: Centralized error middleware with structured responses
+
+### UI Component System
+- **Design System**: Custom component library built on Radix UI primitives
+- **Theme**: Professional blue theme with light appearance
+- **Typography**: Poppins font family for modern, clean aesthetics
+- **Responsive Design**: Mobile-first approach with Tailwind breakpoints
+
+## Key Components
+
+### Map Visualization
+- **Interactive Map**: Leaflet-based map with satellite imagery and street overlay
+- **Asset Markers**: Critical infrastructure displayed with type-specific icons
+- **Risk Visualization**: Color-coded markers based on flood and landslide risk levels
+- **Geospatial Data**: Integration with OpenStreetMap Overpass API for real-time asset data
+
+### Side Panel Interface
+- **Tabbed Navigation**: Neighborhoods and Critical Assets tabs
+- **Filter Controls**: Risk type filtering (flood/landslide) with visual indicators
+- **Data Cards**: Structured information display for assets and neighborhoods
+- **Real-time Updates**: Dynamic content based on map interactions
+
+### Risk Assessment System
+- **Risk Levels**: Four-tier system (very-high, high, medium, low)
+- **Asset Types**: Categorized infrastructure (healthcare, financial, transportation, etc.)
+- **Risk Indicators**: Color-coded visual system for quick risk assessment
+
+## Data Flow
+
+### Client-Side Data Management
+1. **OpenStreetMap Integration**: Real-time fetching of critical assets via Overpass API
+2. **State Management**: Centralized application state with Context API
+3. **Risk Assignment**: Dynamic risk level assignment based on geographic and contextual factors
+4. **Filter Processing**: Client-side filtering of assets and neighborhoods based on user preferences
+
+### Backend Data Processing
+1. **API Routes**: Structured endpoint registration with Express router
+2. **Storage Abstraction**: Interface-based storage layer for future database integration
+3. **Error Handling**: Comprehensive error middleware with request/response logging
+4. **Development Tools**: Hot reload and runtime error overlay for development
+
+## External Dependencies
+
+### Mapping and Geospatial
+- **Leaflet**: Core mapping functionality and interactive features
+- **Turf.js**: Geospatial analysis and geometric operations
+- **OpenStreetMap Overpass API**: Real-time critical infrastructure data
+
+### Data Sources
+- **Neon Database**: PostgreSQL-compatible database (configured but not actively used)
+- **Mock Data**: Comprehensive mock datasets for neighborhoods, assets, and historical events
+
+### UI and Styling
+- **Radix UI**: Accessible, unstyled UI primitives
+- **Tailwind CSS**: Utility-first CSS framework
+- **Lucide React**: Consistent icon library
+
+## Deployment Strategy
+
+### Development Environment
+- **Hot Module Replacement**: Vite-powered development server with instant updates
+- **TypeScript Compilation**: Real-time type checking and error reporting
+- **Database Migrations**: Drizzle Kit for schema management and migrations
+
+### Production Build
+- **Client Build**: Vite optimized build with code splitting and asset optimization
+- **Server Build**: ESBuild compilation for Node.js production environment
+- **Static Assets**: Efficient serving of compiled frontend assets
+
+### Database Configuration
+- **ORM**: Drizzle ORM with PostgreSQL dialect
+- **Migrations**: Automated schema versioning and deployment
+- **Connection**: Environment-based database URL configuration
+
+## Changelog
+
+```
+Changelog:
+- July 01, 2025. Initial setup
+```
+
+## User Preferences
+
+```
+Preferred communication style: Simple, everyday language.
+```
