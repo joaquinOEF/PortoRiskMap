@@ -48,7 +48,7 @@ export async function indexAllGeoJSONData() {
   }
 }
 
-// Auto-index specific layers needed for demo
+// Auto-index all available GeoJSON files
 export async function indexDemoLayers() {
   const demoFiles = [
     'flooding_high.geojson',
@@ -56,7 +56,9 @@ export async function indexDemoLayers() {
     'flooding_low.geojson',
     'landslide_high.geojson',
     'landslide_medium.geojson',
-    'landslide_low.geojson'
+    'landslide_low.geojson',
+    'deslizamento_alto.geojson',
+    'detailed_all_hazards_all.geojson'
   ];
   
   const dataPath = path.join(process.cwd(), 'client/public/data');

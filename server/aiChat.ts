@@ -134,18 +134,25 @@ export class AIChatService {
     
     // Handle different GeoJSON data formats
     if (layerName.includes("flood") || layerName.includes("landslide")) {
-      // For the basic flood/landslide files
+      // For the basic flood/landslide files - handle the typo in classfication
       const riskLevel = props.classfication || props.classification || 
-                       props.risk_score || layerName.split('_')[1] || 'unknown';
+                       props.risk_score || layerName.split(' ')[1] || layerName.split('_')[1] || 'unknown';
       const hazardType = props.Hazard || props.hazard || props.hazard_en || 
                         (layerName.includes("flood") ? "Flooding" : "Landslide");
       const municipality = props.muncipality || props.municipality || 'Porto Alegre';
       
-      return `${hazardType} risk zone, risk_level=${riskLevel}, ` +
-             `municipality=${municipality}, area_m2=${Math.round(area)}, ` +
-             `neighbourhood=${props.neighbourhood || 'unspecified'}, ` +
-             `buildings=${props.amount_buildings || 'unknown'}, ` +
-             `people_at_risk=${props.number_of_people || 'unknown'}`;
+      // Create rich, searchable description that includes multiple search terms
+      const description = `${hazardType} risk zone in ${municipality}. ` +
+                         `Risk classification: ${riskLevel}. ` +
+                         `Hazard type: ${hazardType}. ` +
+                         `Area: ${Math.round(area)} square meters. ` +
+                         `Layer: ${layerName}. ` +
+                         `Neighbourhood: ${props.neighbourhood || 'unspecified'}. ` +
+                         `Buildings at risk: ${props.amount_buildings || 'unknown'}. ` +
+                         `People at risk: ${props.number_of_people || 'unknown'}. ` +
+                         `Process: ${props.processo || 'N/A'}.`;
+      
+      return description;
     }
     
     // For detailed hazard data with neighborhood info
@@ -203,6 +210,7 @@ export class AIChatService {
         } else {
           // Store in memory
           inMemoryStore.push(...points);
+          console.log(`📝 Stored ${points.length} features in memory. Total stored: ${inMemoryStore.length}`);
         }
       }
     } catch (error) {
