@@ -512,8 +512,8 @@ export class AIChatService {
           const result = JSON.parse(choice.message.content);
           return this.enhanceMapActionWithCoordinates(result, contextDocs);
         } catch {
-          const result = {
-            action: "summarise",
+          const result: MapAction = {
+            action: "summarise" as const,
             layer: "general",
             ids: [],
             summary: choice.message.content

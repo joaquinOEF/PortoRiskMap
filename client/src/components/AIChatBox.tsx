@@ -16,10 +16,11 @@ interface ChatMessage {
   content: string;
   timestamp: Date;
   action?: {
-    type: 'highlight' | 'zoom' | 'summarise';
+    action: 'highlight' | 'zoom' | 'summarise';
     layer: string;
     ids: number[];
     summary?: string;
+    coordinates?: Array<{lat: number, lng: number, name: string}>;
   };
 }
 
@@ -154,6 +155,7 @@ const AIChatBox: React.FC<AIChatBoxProps> = ({ map, onMapAction }) => {
   const handleMapActionClick = (action: ChatMessage['action']) => {
     if (!action || !onMapAction) return;
     
+    console.log('🖱️ Map action clicked:', action);
     // Re-execute the map action
     onMapAction(action);
   };
@@ -170,7 +172,7 @@ const AIChatBox: React.FC<AIChatBoxProps> = ({ map, onMapAction }) => {
           <MapPin className="w-4 h-4" />
           <span className="font-medium">Map Action:</span>
           <Badge variant="secondary" className="capitalize">
-            {action.type}
+            {action.action}
           </Badge>
         </div>
         {action.ids.length > 0 && (
