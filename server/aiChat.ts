@@ -162,16 +162,33 @@ export class AIChatService {
       const floodRisk = props.flood_risk || 'unknown';
       const landslideRisk = props.landslide_risk || 'unknown';
       
-      const description = `${assetType} named "${assetName}" located in Porto Alegre. ` +
-                         `Asset type: ${props.type}. ` +
-                         `Category: ${assetType}. ` +
-                         `Flood risk level: ${floodRisk}. ` +
-                         `Landslide risk level: ${landslideRisk}. ` +
-                         `${props.is_school ? 'This is a school. ' : ''}` +
-                         `${props.is_hospital ? 'This is a hospital. ' : ''}` +
-                         `${props.is_critical ? 'Critical infrastructure. ' : ''}` +
-                         `Geographic coordinates: ${feature.geometry.coordinates[1]}, ${feature.geometry.coordinates[0]}. ` +
-                         `Description: ${props.description || 'No additional description'}.`;
+      // Create highly searchable content with repeated key terms
+      let description = '';
+      
+      if (props.is_school || props.type === 'education') {
+        description = `SCHOOL EDUCATIONAL INSTITUTION: "${assetName}" is a school and educational facility in Porto Alegre. ` +
+                     `School name: ${assetName}. Educational institution type: ${props.type}. ` +
+                     `School flood risk: ${floodRisk}. School landslide risk: ${landslideRisk}. ` +
+                     `This educational facility serves students and is a critical school infrastructure. ` +
+                     `School location coordinates: ${feature.geometry.coordinates[1]}, ${feature.geometry.coordinates[0]}. ` +
+                     `Educational institution details: ${props.description || 'School facility'}.`;
+        
+        console.log(`📚 Created school content: ${description.substring(0, 100)}...`);
+      } else if (props.is_hospital || props.type === 'healthcare') {
+        description = `HOSPITAL HEALTHCARE FACILITY: "${assetName}" is a hospital and medical facility in Porto Alegre. ` +
+                     `Hospital name: ${assetName}. Healthcare institution type: ${props.type}. ` +
+                     `Hospital flood risk: ${floodRisk}. Hospital landslide risk: ${landslideRisk}. ` +
+                     `This medical facility provides healthcare services and is critical hospital infrastructure. ` +
+                     `Hospital location coordinates: ${feature.geometry.coordinates[1]}, ${feature.geometry.coordinates[0]}. ` +
+                     `Healthcare facility details: ${props.description || 'Medical facility'}.`;
+      } else {
+        description = `${assetType.toUpperCase()} FACILITY: "${assetName}" located in Porto Alegre. ` +
+                     `Asset type: ${props.type}. Category: ${assetType}. ` +
+                     `Flood risk level: ${floodRisk}. Landslide risk level: ${landslideRisk}. ` +
+                     `${props.is_critical ? 'Critical infrastructure facility. ' : ''}` +
+                     `Geographic coordinates: ${feature.geometry.coordinates[1]}, ${feature.geometry.coordinates[0]}. ` +
+                     `Facility details: ${props.description || 'Infrastructure facility'}.`;
+      }
       
       return description;
     }
