@@ -425,6 +425,47 @@ export class AIChatService {
     return dotProduct / (magnitudeA * magnitudeB);
   }
 
+  private enhanceMapActionWithCoordinates(result: MapAction, contextDocs: any[]): MapAction {
+    // Extract coordinates from context documents for asset data
+    const coordinates: Array<{lat: number, lng: number, name: string}> = [];
+    
+    contextDocs.forEach((doc, index) => {
+      if (doc.layer === 'critical_assets' && doc.properties) {
+        // Extract coordinates from the content or properties
+        const content = doc.content || '';
+        const coordMatch = content.match(/School location coordinates: ([-\d.]+), ([-\d.]+)/);
+        const hospitalMatch = content.match(/Hospital location coordinates: ([-\d.]+), ([-\d.]+)/);
+        
+        let lat, lng, name;
+        
+        if (coordMatch) {
+          lat = parseFloat(coordMatch[1]);
+          lng = parseFloat(coordMatch[2]);
+          name = doc.properties.name || `School ${index + 1}`;
+        } else if (hospitalMatch) {
+          lat = parseFloat(hospitalMatch[1]);
+          lng = parseFloat(hospitalMatch[2]);
+          name = doc.properties.name || `Hospital ${index + 1}`;
+        }
+        
+        if (lat && lng && !isNaN(lat) && !isNaN(lng)) {
+          coordinates.push({ lat, lng, name });
+        }
+      }
+    });
+
+    // Add coordinates to the result if we found any
+    if (coordinates.length > 0) {
+      return {
+        ...result,
+        coordinates: coordinates,
+        action: coordinates.length > 1 ? "highlight" : result.action
+      };
+    }
+
+    return result;
+  }
+
   private async generateResponse(userQuery: string, contextDocs: any[]): Promise<MapAction> {
     const contextText = contextDocs.map((doc, idx) => 
       `Document ${idx + 1}: ${doc.content} | id=${doc.feature_id} layer=${doc.layer}`
@@ -462,18 +503,21 @@ export class AIChatService {
       const choice = response.choices[0];
       
       if (choice.finish_reason === "function_call" && choice.message.function_call) {
-        return JSON.parse(choice.message.function_call.arguments);
+        const result = JSON.parse(choice.message.function_call.arguments);
+        return this.enhanceMapActionWithCoordinates(result, contextDocs);
       } else if (choice.message.content) {
         // Fallback: try to parse as JSON
         try {
-          return JSON.parse(choice.message.content);
+          const result = JSON.parse(choice.message.content);
+          return this.enhanceMapActionWithCoordinates(result, contextDocs);
         } catch {
-          return {
+          const result = {
             action: "summarise",
             layer: "general",
             ids: [],
             summary: choice.message.content
           };
+          return this.enhanceMapActionWithCoordinates(result, contextDocs);
         }
       }
 

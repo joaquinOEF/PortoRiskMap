@@ -44,30 +44,45 @@ const MapHighlighter: React.FC<MapHighlighterProps> = ({ map, action }) => {
   }, [map, action]);
 
   const showHighlights = (action: any, highlightLayer: L.LayerGroup, map: L.Map) => {
-    const { ids, layer: layerName } = action;
+    const { ids, layer: layerName, coordinates, summary } = action;
     
-    // Create visual indicators for found features
-    ids.forEach((id: number, index: number) => {
-      // Create random positions around Porto Alegre center for demonstration
-      const centerLat = -30.0346;
-      const centerLng = -51.2177;
-      const offsetLat = centerLat + (Math.random() - 0.5) * 0.15;
-      const offsetLng = centerLng + (Math.random() - 0.5) * 0.15;
+    // If we have specific coordinates from the AI response, use them
+    const coordinatesArray = coordinates || [];
+    let markerPositions: [number, number][] = [];
+    
+    if (coordinatesArray.length > 0) {
+      // Use actual coordinates provided by AI
+      markerPositions = coordinatesArray.map((coord: any) => [coord.lat, coord.lng]);
+    } else {
+      // Fallback: create positions based on IDs around Porto Alegre
+      markerPositions = ids.map((id: number) => {
+        const centerLat = -30.0346;
+        const centerLng = -51.2177;
+        const seed = id * 123.456; // Deterministic positioning
+        const offsetLat = centerLat + (Math.sin(seed) * 0.08);
+        const offsetLng = centerLng + (Math.cos(seed) * 0.08);
+        return [offsetLat, offsetLng] as [number, number];
+      });
+    }
 
-      const marker = L.circleMarker([offsetLat, offsetLng], {
-        radius: 12,
-        fillColor: '#ffff00',
-        color: '#ff6600',
+    // Create individual markers for each school/facility
+    markerPositions.forEach((position, index) => {
+      const marker = L.circleMarker(position, {
+        radius: 15,
+        fillColor: '#ff6b35',
+        color: '#ffffff',
         weight: 3,
         opacity: 1,
-        fillOpacity: 0.8
+        fillOpacity: 0.9
       });
 
+      const facilityName = coordinatesArray[index]?.name || `Facility ${ids[index]}`;
       marker.bindPopup(`
-        <div style="font-family: sans-serif;">
-          <div style="font-weight: bold; color: #1f2937; margin-bottom: 4px;">AI Found Feature</div>
-          <div style="font-size: 14px; color: #6b7280;">Layer: ${layerName}</div>
-          <div style="font-size: 14px; color: #6b7280;">Feature ID: ${id}</div>
+        <div style="font-family: sans-serif; min-width: 200px;">
+          <div style="font-weight: bold; color: #1f2937; margin-bottom: 6px; font-size: 16px;">${facilityName}</div>
+          <div style="font-size: 14px; color: #6b7280; margin-bottom: 4px;">Layer: ${layerName}</div>
+          <div style="font-size: 14px; color: #6b7280; margin-bottom: 4px;">ID: ${ids[index]}</div>
+          <div style="font-size: 12px; color: #374151;">Coordinates: ${position[0].toFixed(6)}, ${position[1].toFixed(6)}</div>
         </div>
       `);
 
@@ -76,14 +91,41 @@ const MapHighlighter: React.FC<MapHighlighterProps> = ({ map, action }) => {
       // Animate marker appearance
       setTimeout(() => {
         marker.openPopup();
-        setTimeout(() => marker.closePopup(), 2000);
-      }, index * 300);
+        setTimeout(() => marker.closePopup(), 3000);
+      }, index * 500);
     });
 
-    // Auto-clear highlights after 8 seconds
+    // Create a convex hull polygon around all markers if we have multiple
+    if (markerPositions.length > 2) {
+      const polygon = L.polygon(markerPositions, {
+        color: '#3b82f6',
+        weight: 2,
+        opacity: 0.8,
+        fillColor: '#3b82f6',
+        fillOpacity: 0.1
+      });
+      
+      polygon.bindPopup(`
+        <div style="font-family: sans-serif; max-width: 250px;">
+          <div style="font-weight: bold; color: #1f2937; margin-bottom: 8px;">Risk Area</div>
+          <div style="font-size: 14px; color: #6b7280;">${markerPositions.length} facilities found in this area</div>
+          ${summary ? `<div style="font-size: 13px; color: #374151; margin-top: 8px; line-height: 1.4;">${summary}</div>` : ''}
+        </div>
+      `);
+      
+      polygon.addTo(highlightLayer);
+    }
+
+    // Fit map to show all markers
+    if (markerPositions.length > 0) {
+      const group = L.featureGroup(highlightLayer.getLayers());
+      map.fitBounds(group.getBounds(), { padding: [20, 20] });
+    }
+
+    // Auto-clear highlights after 12 seconds (longer to allow viewing)
     setTimeout(() => {
       highlightLayer.clearLayers();
-    }, 8000);
+    }, 12000);
   };
 
   const showSummaryPopup = (summary: string, map: L.Map) => {
