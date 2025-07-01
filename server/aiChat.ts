@@ -395,6 +395,88 @@ export class AIChatService {
       };
     }
   }
+
+  async processAssetsWithRiskAnalysis(assets: any[]) {
+    try {
+      const documents: GeoFeatureDoc[] = [];
+      
+      for (let i = 0; i < assets.length; i++) {
+        const asset = assets[i];
+        
+        const h3Key = simpleGeoHash(asset.location.lat, asset.location.lng, 7);
+        
+        // Enhanced content that explicitly connects assets to risk zones
+        const assetTypeText = asset.type === 'education' ? 'school' : 
+                             asset.type === 'healthcare' ? 'hospital' : 
+                             `${asset.type} facility`;
+        
+        const riskAnalysis = this.createAssetRiskAnalysis(asset);
+        
+        const content = `${assetTypeText} named "${asset.name}" located in Porto Alegre. ` +
+                       `Facility type: ${asset.type}. ` +
+                       `Geographic coordinates: ${asset.location.lat}, ${asset.location.lng}. ` +
+                       `${riskAnalysis}. ` +
+                       `Infrastructure category: ${asset.type === 'education' ? 'educational institution' : 
+                                                   asset.type === 'healthcare' ? 'medical facility' : 
+                                                   asset.type} facility. ` +
+                       `Risk assessment: ${asset.floodRisk} flood risk and ${asset.landslideRisk} landslide risk. ` +
+                       `Critical infrastructure status: ${this.isCriticalAsset(asset.type) ? 'yes' : 'no'}.`;
+        
+        const doc: GeoFeatureDoc = {
+          id: `asset_${asset.id}`,
+          content,
+          layer: "critical_assets",
+          feature_id: asset.id,
+          h3_key: h3Key,
+          centroid_lat: asset.location.lat,
+          centroid_lng: asset.location.lng,
+          properties: {
+            name: asset.name,
+            type: asset.type,
+            floodRisk: asset.floodRisk,
+            landslideRisk: asset.landslideRisk,
+            isSchool: asset.type === 'education',
+            isHospital: asset.type === 'healthcare',
+            isCritical: this.isCriticalAsset(asset.type)
+          }
+        };
+        
+        documents.push(doc);
+      }
+      
+      await this.embedAndStore(documents);
+      return documents.length;
+    } catch (error) {
+      console.error("Error processing assets with risk analysis:", error);
+      return 0;
+    }
+  }
+
+  private createAssetRiskAnalysis(asset: any): string {
+    const risks = [];
+    
+    if (asset.floodRisk === 'high' || asset.floodRisk === 'very-high') {
+      risks.push('This facility is located in a HIGH FLOOD RISK zone');
+    } else if (asset.floodRisk === 'medium') {
+      risks.push('This facility is in a medium flood risk area');
+    } else {
+      risks.push('This facility is in a low flood risk area');
+    }
+    
+    if (asset.landslideRisk === 'high' || asset.landslideRisk === 'very-high') {
+      risks.push('HIGH LANDSLIDE RISK zone');
+    } else if (asset.landslideRisk === 'medium') {
+      risks.push('medium landslide risk area');
+    } else {
+      risks.push('low landslide risk area');
+    }
+    
+    return risks.join(' and ');
+  }
+
+  private isCriticalAsset(type: string): boolean {
+    return ['education', 'healthcare', 'transportation', 'utility'].includes(type);
+  }
 }
 
 export const aiChatService = new AIChatService();

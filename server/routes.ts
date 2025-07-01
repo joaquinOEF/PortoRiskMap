@@ -42,7 +42,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         }))
       };
 
-      const processedCount = await aiChatService.processGeoJSON(assetGeoJSON, 'assets');
+      const processedCount = await aiChatService.processAssetsWithRiskAnalysis(assets);
       res.json({ 
         success: true, 
         message: `Processed ${processedCount} assets for AI chat` 
