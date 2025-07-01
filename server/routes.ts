@@ -22,18 +22,27 @@ export async function registerRoutes(app: Express): Promise<Server> {
         return res.status(400).json({ error: 'Assets array is required' });
       }
 
-      // Convert assets to GeoJSON format for indexing
+      // Process assets as structured GeoJSON for better AI indexing
       const assetGeoJSON = {
         type: "FeatureCollection",
-        features: assets.map((asset: any, index: number) => ({
+        features: assets.map((asset, index) => ({
           type: "Feature",
           properties: {
             id: asset.id || index,
             name: asset.name,
             type: asset.type,
+            asset_category: asset.type === 'education' ? 'school' : 
+                           asset.type === 'healthcare' ? 'hospital' : 
+                           `${asset.type} facility`,
             flood_risk: asset.floodRisk,
             landslide_risk: asset.landslideRisk,
-            combined_risk: asset.floodRisk === 'high' || asset.landslideRisk === 'high' ? 'high' : 'medium'
+            combined_risk: asset.floodRisk === 'high' || asset.landslideRisk === 'high' ? 'high' : 'medium',
+            is_school: asset.type === 'education',
+            is_hospital: asset.type === 'healthcare',
+            is_critical: ['education', 'healthcare', 'transportation', 'utility'].includes(asset.type),
+            description: `${asset.type === 'education' ? 'School' : 
+                         asset.type === 'healthcare' ? 'Hospital' : 
+                         asset.type + ' facility'} named "${asset.name}" with ${asset.floodRisk} flood risk and ${asset.landslideRisk} landslide risk`
           },
           geometry: {
             type: "Point",
@@ -42,7 +51,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         }))
       };
 
-      const processedCount = await aiChatService.processAssetsWithRiskAnalysis(assets);
+      const processedCount = await aiChatService.processGeoJSON(assetGeoJSON, 'critical_assets');
       res.json({ 
         success: true, 
         message: `Processed ${processedCount} assets for AI chat` 

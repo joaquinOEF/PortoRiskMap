@@ -155,6 +155,27 @@ export class AIChatService {
       return description;
     }
     
+    // Handle asset/infrastructure data  
+    if (layerName === 'critical_assets' || props.asset_category) {
+      const assetName = props.name || 'Unnamed facility';
+      const assetType = props.asset_category || props.type || 'facility';
+      const floodRisk = props.flood_risk || 'unknown';
+      const landslideRisk = props.landslide_risk || 'unknown';
+      
+      const description = `${assetType} named "${assetName}" located in Porto Alegre. ` +
+                         `Asset type: ${props.type}. ` +
+                         `Category: ${assetType}. ` +
+                         `Flood risk level: ${floodRisk}. ` +
+                         `Landslide risk level: ${landslideRisk}. ` +
+                         `${props.is_school ? 'This is a school. ' : ''}` +
+                         `${props.is_hospital ? 'This is a hospital. ' : ''}` +
+                         `${props.is_critical ? 'Critical infrastructure. ' : ''}` +
+                         `Geographic coordinates: ${feature.geometry.coordinates[1]}, ${feature.geometry.coordinates[0]}. ` +
+                         `Description: ${props.description || 'No additional description'}.`;
+      
+      return description;
+    }
+    
     // For detailed hazard data with neighborhood info
     if (props.neighbourhood || props.risk_score) {
       return `detailed risk polygon, neighbourhood=${props.neighbourhood || 'unknown'}, ` +
