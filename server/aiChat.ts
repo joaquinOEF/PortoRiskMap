@@ -142,8 +142,13 @@ export class AIChatService {
     }
 
     // For assets/points
-    return `${props.name || 'unnamed'} ${props.amenity || props.building || 'asset'}, ` +
-           `type=${layerName}, location=(${feature.geometry.coordinates[1]?.toFixed(4)}, ${feature.geometry.coordinates[0]?.toFixed(4)})`;
+    if (feature.geometry.type === 'Point') {
+      return `${props.name || 'unnamed'} ${props.amenity || props.building || 'asset'}, ` +
+             `type=${layerName}, location=(${feature.geometry.coordinates[1]?.toFixed(4)}, ${feature.geometry.coordinates[0]?.toFixed(4)})`;
+    } else {
+      // For polygons and other geometry types
+      return `${props.name || 'unnamed'} asset, type=${layerName}, geometry=${feature.geometry.type}`;
+    }
   }
 
   private async embedAndStore(documents: GeoFeatureDoc[]) {

@@ -367,12 +367,7 @@ const MapView: React.FC = () => {
           }
         }).addTo(riskZonesGroup);
 
-        // Index GeoJSON data for AI chat
-        try {
-          await aiChatIndexingService.indexGeoJSONData(geoData, fileName.replace('.geojson', ''));
-        } catch (indexError) {
-          console.warn("Failed to index GeoJSON for AI chat:", indexError);
-        }
+        // GeoJSON data is indexed by the backend at startup
 
       } catch (error) {
         console.error("Error loading GeoJSON data:", error);

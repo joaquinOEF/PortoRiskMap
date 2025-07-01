@@ -2,10 +2,16 @@ import type { Express } from "express";
 import { createServer, type Server } from "http";
 import { storage } from "./storage";
 import { aiChatService } from "./aiChat.js";
+import { indexDemoLayers } from "./geoDataIndexer.js";
 
 export async function registerRoutes(app: Express): Promise<Server> {
   // Initialize AI chat service
   await aiChatService.initializeQdrant();
+  
+  // Index GeoJSON data for AI chat
+  console.log("Indexing GeoJSON data for AI chat...");
+  const indexedCount = await indexDemoLayers();
+  console.log(`Indexed ${indexedCount} geospatial features for AI queries`);
 
   // AI Chat Routes
   app.post('/api/chat/query', async (req, res) => {
