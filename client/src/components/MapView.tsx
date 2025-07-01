@@ -412,8 +412,15 @@ const MapView: React.FC = () => {
 
   // Handle AI chat map actions
   const handleMapAction = (action: any) => {
-    console.log('🎯 AI Map Action received:', action);
+    console.log('🎯 AI Map Action received in MapView:', action);
     setCurrentMapAction(action);
+    
+    // Force re-render by creating a new action object with timestamp
+    const actionWithTimestamp = {
+      ...action,
+      timestamp: Date.now()
+    };
+    setCurrentMapAction(actionWithTimestamp);
   };
 
   // Simplified map action handler - pass actions to MapHighlighter
