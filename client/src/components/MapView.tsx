@@ -10,6 +10,7 @@ import MapLegend from './MapLegend';
 import InfoPanel from './InfoPanel';
 import RiskDetailModal from './RiskDetailModal';
 import AIChatBox from './AIChatBox';
+import { aiChatIndexingService } from '@/lib/aiChatService';
 
 const MapView: React.FC = () => {
   const { state, dispatch } = useAppContext();
@@ -365,6 +366,13 @@ const MapView: React.FC = () => {
             }
           }
         }).addTo(riskZonesGroup);
+
+        // Index GeoJSON data for AI chat
+        try {
+          await aiChatIndexingService.indexGeoJSONData(geoData, fileName.replace('.geojson', ''));
+        } catch (indexError) {
+          console.warn("Failed to index GeoJSON for AI chat:", indexError);
+        }
 
       } catch (error) {
         console.error("Error loading GeoJSON data:", error);
