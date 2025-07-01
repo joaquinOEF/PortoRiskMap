@@ -302,16 +302,49 @@ export class AIChatService {
         let searchResults = this.searchInMemory(queryEmbedding.data[0].embedding, filter);
         
         // Prioritize asset data for infrastructure queries
-        const isAssetQuery = /school|hospital|education|healthcare|facility|institution|building|infrastructure|asset|critical/i.test(userQuery);
+        const isSchoolQuery = /school|education|educational|institution|university|college|creche|escola|colégio/i.test(userQuery);
+        const isHospitalQuery = /hospital|healthcare|health|medical|clinic|clinica|saúde/i.test(userQuery);
+        const isAssetQuery = isSchoolQuery || isHospitalQuery || /facility|institution|building|infrastructure|asset|critical/i.test(userQuery);
+        
         if (isAssetQuery) {
+          // Debug: Log search result layers
+          const layerCounts = searchResults.reduce((acc, r) => {
+            acc[r.payload.layer] = (acc[r.payload.layer] || 0) + 1;
+            return acc;
+          }, {} as Record<string, number>);
+          console.log(`🔍 Search results by layer:`, layerCounts);
+          
           // Filter and prioritize asset documents
-          const assetResults = searchResults.filter(r => r.payload.layer === 'critical_assets');
+          let assetResults = searchResults.filter(r => r.payload.layer === 'critical_assets');
+          console.log(`📍 Found ${assetResults.length} asset documents in search results`);
+          
+          // Further filter by specific asset type if query is specific
+          if (isSchoolQuery && !isHospitalQuery) {
+            assetResults = assetResults.filter(r => r.payload.properties?.is_school || r.payload.properties?.type === 'education');
+            console.log(`🏫 Filtering for schools only: found ${assetResults.length} schools`);
+          } else if (isHospitalQuery && !isSchoolQuery) {
+            assetResults = assetResults.filter(r => r.payload.properties?.is_hospital || r.payload.properties?.type === 'healthcare');
+            console.log(`🏥 Filtering for hospitals only: found ${assetResults.length} hospitals`);
+          }
+          
           const riskResults = searchResults.filter(r => r.payload.layer !== 'critical_assets');
           
           if (assetResults.length > 0) {
             // Prioritize asset results by putting them first
             searchResults = [...assetResults, ...riskResults.slice(0, Math.max(0, 5 - assetResults.length))];
             console.log(`🏫 Prioritized ${assetResults.length} asset documents for infrastructure query`);
+          } else {
+            // If no assets found, boost asset layer search
+            console.log(`⚠️ No asset documents found in similarity search results. Manually searching for assets...`);
+            const allAssets = inMemoryStore.filter(r => r.payload.layer === 'critical_assets');
+            if (isSchoolQuery) {
+              const schools = allAssets.filter(r => r.payload.properties?.is_school || r.payload.properties?.type === 'education');
+              console.log(`🔍 Manual search: Found ${schools.length} schools total in store`);
+              // Take top schools by similarity if we have them
+              if (schools.length > 0) {
+                searchResults = schools.slice(0, 5);
+              }
+            }
           }
         }
         
@@ -400,16 +433,16 @@ export class AIChatService {
     const messages = [
       {
         role: "system" as const,
-        content: "You are FlowAtlas, a map copilot for Porto Alegre risk visualization. " +
-                "You have access to TWO types of data: 1) Flood and landslide risk ZONES (from GeoJSON files), " +
-                "and 2) Critical ASSETS like schools, hospitals (from OpenStreetMap). " +
-                "IMPORTANT: When answering about schools or facilities, ALWAYS provide: " +
-                "- Specific facility names and exact locations (coordinates) " +
-                "- Detailed risk assessment (flood risk level + landslide risk level) " +
-                "- Asset type and infrastructure category " +
-                "- Feature IDs for map highlighting " +
-                "For queries about 'schools in high flood risk zones', search for education facilities and provide comprehensive details. " +
-                "Never give vague responses - always include specific data from the indexed features."
+        content: "You are FlowAtlas, a precise map assistant for Porto Alegre risk analysis. " +
+                "CRITICAL: Your responses must be SPECIFIC and DETAILED, never vague. " +
+                "When the user asks about schools/hospitals/infrastructure: " +
+                "1. Extract EXACT names from the context data " +
+                "2. Include SPECIFIC coordinates and risk levels " +
+                "3. Count the total number found " +
+                "4. Provide DETAILED summary with facility names " +
+                "EXAMPLE good response: 'Found 3 schools in high flood risk zones: Escola Tancredo Neves (high flood risk, medium landslide risk), Colégio Maria Imaculada (high flood, low landslide), and Centro Educacional São Carlos (high flood, high landslide).' " +
+                "NEVER say vague things like 'I found some relevant information'. " +
+                "ALWAYS include specific facility names, exact risk levels, and precise location details from the context data."
       },
       {
         role: "user" as const,

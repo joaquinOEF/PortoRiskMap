@@ -151,11 +151,21 @@ const AIChatBox: React.FC<AIChatBoxProps> = ({ map, onMapAction }) => {
     return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
   };
 
+  const handleMapActionClick = (action: ChatMessage['action']) => {
+    if (!action || !onMapAction) return;
+    
+    // Re-execute the map action
+    onMapAction(action);
+  };
+
   const renderAction = (action: ChatMessage['action']) => {
     if (!action) return null;
 
     return (
-      <div className="mt-2 p-2 bg-blue-50 rounded-lg border border-blue-200">
+      <div 
+        className="mt-2 p-2 bg-blue-50 rounded-lg border border-blue-200 cursor-pointer hover:bg-blue-100 transition-colors"
+        onClick={() => handleMapActionClick(action)}
+      >
         <div className="flex items-center gap-2 text-sm text-blue-700">
           <MapPin className="w-4 h-4" />
           <span className="font-medium">Map Action:</span>
@@ -168,6 +178,9 @@ const AIChatBox: React.FC<AIChatBoxProps> = ({ map, onMapAction }) => {
             Found {action.ids.length} features in layer: {action.layer}
           </div>
         )}
+        <div className="text-xs text-blue-500 mt-1 opacity-75">
+          Click to highlight on map again
+        </div>
       </div>
     );
   };
