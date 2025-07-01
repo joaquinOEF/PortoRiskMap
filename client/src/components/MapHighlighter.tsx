@@ -25,8 +25,14 @@ const MapHighlighter: React.FC<MapHighlighterProps> = ({ map, action }) => {
     if (action) {
       console.log('🎯 Processing AI map action:', action);
 
-      if (action.action === 'highlight' && action.ids && action.ids.length > 0) {
-        showHighlights(action, highlightLayer, map);
+      if (action.action === 'highlight') {
+        // For highlight actions, show markers for coordinates or fallback to IDs
+        if (action.coordinates && action.coordinates.length > 0) {
+          console.log('🎯 Showing coordinates from highlight action:', action.coordinates);
+          showHighlights(action, highlightLayer, map);
+        } else if (action.ids && action.ids.length > 0) {
+          showHighlights(action, highlightLayer, map);
+        }
       } else if (action.action === 'summarise') {
         // For summarise actions with coordinates, show them as highlights
         if (action.coordinates && action.coordinates.length > 0) {
