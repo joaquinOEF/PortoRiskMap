@@ -492,6 +492,27 @@ export class AIChatService {
     return result;
   }
 
+  private enhanceResponseWithGeography(response: string, contextDocs: any[]): string {
+    // Add geographic context to the response
+    const geoInfo = contextDocs.map(doc => {
+      const lat = doc.properties?.centroid_lat || 0;
+      const lng = doc.properties?.centroid_lng || 0;
+      const name = doc.properties?.name || 'Unnamed Asset';
+      
+      if (lat && lng) {
+        const zone = this.getGeographicZone(lat, lng);
+        return `${name} is located in ${zone} of Porto Alegre`;
+      }
+      return null;
+    }).filter(Boolean);
+    
+    if (geoInfo.length > 0) {
+      response += `\n\n**Geographic Context:**\n${geoInfo.slice(0, 3).join('\n')}`;
+    }
+    
+    return response;
+  }
+
   private async generateResponse(userQuery: string, contextDocs: any[]): Promise<MapAction> {
     const contextText = contextDocs.map((doc, idx) => 
       `Document ${idx + 1}: ${doc.content} | id=${doc.feature_id} layer=${doc.layer}`
@@ -530,18 +551,37 @@ export class AIChatService {
       
       if (choice.finish_reason === "function_call" && choice.message.function_call) {
         const result = JSON.parse(choice.message.function_call.arguments);
+        
+        // Enhance with geographic context for directional queries
+        if (/\b(north|south|east|west|center|central|centro)\b/i.test(userQuery) && result.summary) {
+          result.summary = this.enhanceResponseWithGeography(result.summary, contextDocs);
+        }
+        
         return this.enhanceMapActionWithCoordinates(result, contextDocs);
       } else if (choice.message.content) {
         // Fallback: try to parse as JSON
         try {
           const result = JSON.parse(choice.message.content);
+          
+          // Enhance with geographic context for directional queries
+          if (/\b(north|south|east|west|center|central|centro)\b/i.test(userQuery) && result.summary) {
+            result.summary = this.enhanceResponseWithGeography(result.summary, contextDocs);
+          }
+          
           return this.enhanceMapActionWithCoordinates(result, contextDocs);
         } catch {
+          let summary = choice.message.content;
+          
+          // Enhance with geographic context for directional queries
+          if (/\b(north|south|east|west|center|central|centro)\b/i.test(userQuery)) {
+            summary = this.enhanceResponseWithGeography(summary, contextDocs);
+          }
+          
           const result: MapAction = {
             action: "summarise" as const,
             layer: "general",
             ids: [],
-            summary: choice.message.content
+            summary: summary
           };
           return this.enhanceMapActionWithCoordinates(result, contextDocs);
         }
@@ -629,6 +669,22 @@ export class AIChatService {
     );
     console.log(`🔍 Manual search: Found ${schools.length} schools total in store`);
     
+    // Apply geographic filtering first if directional query detected
+    if (/\b(north|south|east|west|center|central|centro)\b/i.test(userQuery)) {
+      const beforeGeoFilter = schools.length;
+      schools = this.filterByGeographicDirection(schools, userQuery);
+      console.log(`🧭 Geographic filter applied: ${beforeGeoFilter} → ${schools.length} schools`);
+      
+      // Log sample coordinates for debugging
+      if (schools.length > 0) {
+        const sample = schools[0];
+        const lat = sample.payload?.properties?.centroid_lat || 0;
+        const lng = sample.payload?.properties?.centroid_lng || 0;
+        const zone = this.getGeographicZone(lat, lng);
+        console.log(`📍 Sample school in filtered area: ${sample.payload?.properties?.name} at ${lat}, ${lng} (${zone})`);
+      }
+    }
+    
     // Smart risk filtering based on query context
     if (/high.*risk|high.*flood|high.*landslide/i.test(userQuery)) {
       schools = schools.filter(r => 
@@ -678,6 +734,22 @@ export class AIChatService {
     );
     console.log(`🔍 Manual search: Found ${hospitals.length} hospitals total in store`);
     
+    // Apply geographic filtering first if directional query detected
+    if (/\b(north|south|east|west|center|central|centro)\b/i.test(userQuery)) {
+      const beforeGeoFilter = hospitals.length;
+      hospitals = this.filterByGeographicDirection(hospitals, userQuery);
+      console.log(`🧭 Geographic filter applied: ${beforeGeoFilter} → ${hospitals.length} hospitals`);
+      
+      // Log sample coordinates for debugging
+      if (hospitals.length > 0) {
+        const sample = hospitals[0];
+        const lat = sample.payload?.properties?.centroid_lat || 0;
+        const lng = sample.payload?.properties?.centroid_lng || 0;
+        const zone = this.getGeographicZone(lat, lng);
+        console.log(`📍 Sample hospital in filtered area: ${sample.payload?.properties?.name} at ${lat}, ${lng} (${zone})`);
+      }
+    }
+    
     // Smart risk filtering for hospitals
     if (/high.*risk|high.*flood|high.*landslide/i.test(userQuery)) {
       hospitals = hospitals.filter(r => 
@@ -709,6 +781,103 @@ export class AIChatService {
     const result = hospitalsWithScores.slice(0, Math.min(15, hospitalsWithScores.length));
     console.log(`🏥 Selected ${result.length} hospitals for response`);
     return result;
+  }
+
+  // Porto Alegre geographic boundaries and zones
+  private getPortoAlegreGeography() {
+    return {
+      // Porto Alegre city center reference point
+      center: { lat: -30.0346, lng: -51.2177 },
+      
+      // Geographic zones based on Porto Alegre's actual layout
+      zones: {
+        north: {
+          boundary: -30.020, // North of this latitude
+          description: "Northern Porto Alegre (Zona Norte)"
+        },
+        center_north: {
+          boundary: -30.050, // Between -30.020 and -30.050
+          description: "North-Central Porto Alegre"
+        },
+        center: {
+          boundary: -30.080, // Between -30.050 and -30.080
+          description: "Central Porto Alegre (Centro)"
+        },
+        center_south: {
+          boundary: -30.110, // Between -30.080 and -30.110
+          description: "South-Central Porto Alegre"
+        },
+        south: {
+          boundary: -30.200, // South of -30.110
+          description: "Southern Porto Alegre (Zona Sul)"
+        }
+      },
+      
+      // East-West divisions
+      eastWest: {
+        west: -51.240, // West of this longitude
+        center: -51.200, // Between -51.240 and -51.160
+        east: -51.160  // East of this longitude
+      }
+    };
+  }
+
+  private getGeographicZone(lat: number, lng: number): string {
+    const geo = this.getPortoAlegreGeography();
+    
+    // Determine north-south position
+    let nsZone = "";
+    if (lat > geo.zones.north.boundary) {
+      nsZone = "north";
+    } else if (lat > geo.zones.center_north.boundary) {
+      nsZone = "north-center";
+    } else if (lat > geo.zones.center.boundary) {
+      nsZone = "center";
+    } else if (lat > geo.zones.center_south.boundary) {
+      nsZone = "south-center";
+    } else {
+      nsZone = "south";
+    }
+    
+    // Determine east-west position
+    let ewZone = "";
+    if (lng < geo.eastWest.west) {
+      ewZone = "west";
+    } else if (lng < geo.eastWest.east) {
+      ewZone = "central";
+    } else {
+      ewZone = "east";
+    }
+    
+    return `${nsZone} (${ewZone} side)`;
+  }
+
+  private filterByGeographicDirection(assets: any[], direction: string): any[] {
+    const geo = this.getPortoAlegreGeography();
+    
+    return assets.filter(asset => {
+      const lat = asset.payload?.properties?.centroid_lat || asset.payload?.centroid_lat || 0;
+      const lng = asset.payload?.properties?.centroid_lng || asset.payload?.centroid_lng || 0;
+      
+      if (!lat || !lng) return false;
+      
+      const zone = this.getGeographicZone(lat, lng);
+      
+      // Match directional queries with actual geography
+      if (/\bnorth\b/i.test(direction)) {
+        return lat > geo.zones.center_north.boundary; // True north
+      } else if (/\bsouth\b/i.test(direction)) {
+        return lat < geo.zones.center_south.boundary; // True south
+      } else if (/\beast\b/i.test(direction)) {
+        return lng > geo.eastWest.east;
+      } else if (/\bwest\b/i.test(direction)) {
+        return lng < geo.eastWest.west;
+      } else if (/\bcenter|central|centro\b/i.test(direction)) {
+        return lat <= geo.zones.center_north.boundary && lat >= geo.zones.center_south.boundary;
+      }
+      
+      return true; // If no direction specified, include all
+    });
   }
 
   private createAssetRiskAnalysis(asset: any): string {
