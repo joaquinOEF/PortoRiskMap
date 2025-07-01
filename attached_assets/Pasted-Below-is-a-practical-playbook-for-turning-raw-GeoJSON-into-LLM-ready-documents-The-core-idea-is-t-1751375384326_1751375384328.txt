@@ -1,0 +1,96 @@
+Below is a practical playbook for turning raw GeoJSON into LLM-ready “documents.”
+The core idea is to preserve spatial fidelity while giving the model short, self-describing text snippets plus geo keys it can filter on. A typical pipeline is clean → flatten → index → retrieve, and you can build it in <150 lines of Python.
+
+1 · What makes GeoJSON hard for LLMs?
+Tens-of-thousands of coordinates blow up prompt size; most tokens are wasted on geometry. 
+arxiv.org
+
+LLMs need semantic cues (“hospital”, “Zone AE flood”) and numeric context (area, risk score), not raw vertex lists. 
+medium.com
+
+You still want exact spatial look-ups at query time, so you can’t discard location entirely. 
+qdrant.tech
+
+2 · Five-stage transformation pipeline
+Stage	What to do	Tools / refs
+A. Clean & simplify geometry	- Dissolve multipart polygons if not needed
+- Douglas-Peucker simplify to ≤ 1 % area error	gdf.simplify() (GeoPandas) 
+gis.stackexchange.com
+B. Flatten to tabular rows	One feature ⇒ one row with text description + metadata columns	LangChain GeoPandasDocumentLoader auto-does this 
+python.langchain.com
+C. Add spatial keys	centroid_lat, centroid_lon, bounding box, and an H3 / geohash at level 6–8 for fast geo-filters	H3 docs & Uber blog 
+h3geo.org
+uber.com
+D. Embed & store	Create text embeddings → push to a vector DB (Qdrant / pgvector) with payload = metadata + H3 cell	Qdrant filtering guide 
+qdrant.tech
+qdrant.tech
+E. Hybrid retrieval	Combine BM25 keywords, ANN similarity, and H3 IN {cells} geo-filter; expose via LangChain HybridSearchRetriever	Hybrid search how-to 
+python.langchain.com
+
+3 · Concrete Python snippet
+python
+Copy
+Edit
+import geopandas as gpd, h3, pandas as pd
+from langchain.docstore.document import Document
+from langchain.embeddings import OpenAIEmbeddings
+from langchain.vectorstores import Qdrant
+
+# 1. load & simplify
+gdf = gpd.read_file("risk.geojson").explode(ignore_index=True)
+gdf["geometry"] = gdf.geometry.simplify(20)        # 20 m tolerance
+
+# 2. derive keys
+gdf["centroid"] = gdf.geometry.centroid
+gdf["lat"]  = gdf.centroid.y.round(6)
+gdf["lon"]  = gdf.centroid.x.round(6)
+gdf["h3"]   = gdf.centroid.apply(lambda p: h3.geo_to_h3(p.y, p.x, 7))
+
+# 3. build doc list
+docs = [
+  Document(
+     page_content=f"{row['risk_type']} polygon, severity={row['sev']} " 
+                  f"area_m2={row.geometry.area:.0f}",
+     metadata=row.drop(["geometry","centroid"]).to_dict()
+  )
+  for _,row in gdf.iterrows()
+]
+
+# 4. embed + save
+emb  = OpenAIEmbeddings()
+vect = Qdrant.from_documents(docs, emb, path="qdrant_data", 
+                             distance_func="Cosine")
+Each document the LLM sees is now ≈ 50 tokens instead of 5 000.
+Spatial queries later pass an H3 list to vect.similarity_search(filter=…), keeping latency <100 ms.
+
+4 · Prompt & schema design
+Ground answers: Ask the model to return {ids:[…], action:"highlight"} JSON so the UI can re-fetch full GeoJSON when needed. 
+arxiv.org
+
+Inject coordinates: Include lat, lon, or bounding box in the prompt template—models hallucinate less when they see real numbers. 
+researchgate.net
+
+Limit enumeration: For lists (“show hospitals”), have the LLM return max-10 IDs, then page—prevents context overflow. 
+fabi.ai
+
+5 · Best-practice checklist
+Keep geometry out of the embedding text—use metadata instead. 
+python.langchain.com
+
+Chunk very large layers (>10 k features) into thematic subsets (risk = high, medium, low) so vector search stays precise. 
+medium.com
+
+Store originals as COG/Parquet; link via source_url in metadata for reproducible maps. 
+fabi.ai
+
+Audit retrieval logs—Spatial-RAG paper shows that geo filters catch 40 % of hallucinations. 
+arxiv.org
+
+6 · Common pitfalls & fixes
+Symptom	Likely cause	Quick fix
+Model returns irrelevant places	Missing geo filter	Pass H3 list in filter clause
+Token limit hit	Geometry left in page_content	Move coords to metadata
+Slow search	High-resolution H3 (level 10+)	Drop to level 7–8; use bbox coarse filter first
+
+In one sentence
+Strip big geometries, add H3 or geohash keys, embed the descriptive bits, and let a hybrid retriever marry text similarity with exact geo-filters—your LLM will “understand” the map while staying fast and hallucination-free.

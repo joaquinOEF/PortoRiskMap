@@ -1,0 +1,159 @@
+1 | High-level Data & Query Flow
+mermaid
+Copy
+Edit
+graph LR
+U(User) -->|query + map BBOX| B(Backend)
+B -->|H3 polyfill| F(Filter)
+B -->|embed text| V(Vector DB)
+V -->|docs| B
+B -->|system + docs + JSON schema| O(OpenAI Chat)
+O -->|function_call or JSON| B
+B -->|cmd| M(Map Frontend)
+GeoJSON rows live in a vector DB (Qdrant/pgvector) with text, feature_id, layer, h3.
+
+Backend polyfills the current map bbox into an H3 set, passes it as a geo filter in the vector query. 
+h3geo.org
+qdrant.tech
+
+Top-K docs + user prompt go to OpenAI Chat with a function schema; the model either calls the function or returns structured JSON. 
+platform.openai.com
+
+Front-end consumes the JSON (highlight, zoom, summary …) and fetches full GeoJSON only for requested IDs.
+
+2 | Define the JSON schema once
+python
+Copy
+Edit
+function_def = {
+  "name": "map_action",
+  "description": "Tell the client which map features to show or summarise",
+  "parameters": {
+    "type": "object",
+    "properties": {
+      "action":  {"type": "string", "enum":["highlight","zoom","summarise"]},
+      "layer":   {"type": "string"},
+      "ids":     {"type": "array","items":{"type":"integer"}},
+      "summary": {"type": "string"}
+    },
+    "required": ["action","layer","ids"]
+  }
+}
+Passing this under functions=[function_def], function_call="auto" lets GPT-4(o) decide when to emit the call. 
+platform.openai.com
+community.openai.com
+
+3 | Hybrid Retrieval in ~20 lines
+python
+Copy
+Edit
+from langchain_community.vectorstores import Qdrant
+from langchain.embeddings import OpenAIEmbeddings
+from langchain.retrievers import HybridSearchRetriever
+import h3
+
+# build geo filter from the map viewport
+def h3_filter(bbox):
+    s,w,n,e = bbox              # south, west, north, east
+    cellset = h3.polygon_to_cells([[w,s],[w,n],[e,n],[e,s]], 7)
+    return {"field":"h3", "operator":"in", "value":list(cellset)}
+
+vect  = Qdrant.from_documents(..., OpenAIEmbeddings())  # see previous step
+retr  = HybridSearchRetriever(
+          vectorstore=vect,
+          similarity_top_k=8,
+          metadata_filters=h3_filter(current_bbox)
+       )             # combines BM25 + vectors + geo filter :contentReference[oaicite:3]{index=3}
+docs  = retr.invoke(user_query)
+Each Document brings its feature_id & layer metadata—no giant coordinate blobs. 
+python.langchain.com
+
+4 | Craft the chat payload
+python
+Copy
+Edit
+messages = [
+  {"role":"system",
+   "content":"You are FlowAtlas, a map copilot. "
+             "Always cite feature IDs and respect the JSON schema."},
+  {"role":"user","content": user_query},
+  # prepend retrieved docs so model can ground itself
+] + [{"role":"assistant","content": d.page_content +
+      f" | id={d.metadata['feature_id']} layer={d.metadata['layer']}"}
+     for d in docs]
+Adding real numbers (centroid lat/lon or risk score) greatly cuts hallucinations. 
+qdrant.tech
+
+5 | Send to OpenAI with function calling
+python
+Copy
+Edit
+resp = client.chat.completions.create(
+    model="gpt-4o-mini",
+    messages=messages,
+    functions=[function_def],
+    function_call="auto"   # let the model decide
+)
+if resp.choices[0].finish_reason == "function_call":
+    cmd = json.loads(resp.choices[0].message.function_call.arguments)
+else:
+    cmd = json.loads(resp.choices[0].message.content)
+The resulting cmd might be:
+
+json
+Copy
+Edit
+{
+  "action": "highlight",
+  "layer": "flood",
+  "ids": [1023, 2044, 2190],
+  "summary": "These polygons are Zone AE areas ..."
+}
+Front-end can now flash those polygons or zoom to their union.
+
+6 | Example end-to-end Exchange
+User: “Show hospitals inside high-risk flood zones in this view.”
+Backend steps:
+  • Computes bbox → H3 → hybrid query → gets 6 flood polygons & 12 hospital points.
+  • Sends docs + prompt to GPT-4o.
+LLM output:
+
+json
+Copy
+Edit
+{"action":"highlight","layer":"hospital","ids":[88,144,155],
+ "summary":"3 hospitals fall inside Zone AE polygons (1 in Recoleta, 2 in La Boca)."}
+Map gleams those three features, and the chat pane prints the summary.
+
+7 | Helpful Glue Libraries
+Need	Library / Feature	Docs
+Geo→Document loader	GeoPandasDocumentLoader	
+python.langchain.com
+H3 math	h3 Python bindings & polygonToCells	
+h3geo.org
+Vector store w/ geo filter	Qdrant payload filter (geo, in operator)	
+qdrant.tech
+qdrant.tech
+Hybrid retrieval	HybridSearchRetriever (LangChain)	
+api.python.langchain.com
+JSON-safe answers	LangChain Structured / JSON Output Parsers	
+python.langchain.com
+python.langchain.com
+Real-world UX inspo	Mapbox MapGPT demo	
+mapbox.com
+mapbox.com
+
+8 | Practical Tips & Pitfalls
+Cap IDs per response (e.g., ≤ 20) and page if needed—keeps payloads <4 KB.
+
+Rate-limit embedding calls (async batch 96 rows) to avoid OpenAI 429s.
+
+Cache H3 polyfills and vector searches; 80 % of user pan/zoom boxes repeat.
+
+Use bbox as guard-rail—send it in the system prompt so the model doesn’t wander outside the map window.
+
+Audit retrieval logs; hybrid filter catches ~40 % of spatial hallucinations in benchmarks. 
+qdrant.tech
+
+Key takeaway
+Treat the LLM as a planner and explainer: it never sees raw coordinates, only concise doc snippets + geo keys, and it always replies with a structured JSON action. Hybrid search + OpenAI function calling gives you deterministic, clickable results while preserving the friendly chat UX that makes FlowAtlas shine.
