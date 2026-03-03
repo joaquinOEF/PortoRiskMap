@@ -135,13 +135,16 @@ function determineRiskLevel(
 let cachedAssets: Asset[] | null = null;
 let cacheTimestamp = 0;
 const CACHE_TTL = 30 * 60 * 1000; // 30 minutes
+let pendingRequest: Promise<Asset[]> | null = null;
 
-async function fetchWithRetry(url: string, options: RequestInit, retries = 3, delay = 2000): Promise<Response> {
+const RETRYABLE_STATUSES = [429, 500, 502, 503, 504];
+
+async function fetchWithRetry(url: string, options: RequestInit, retries = 3, delay = 3000): Promise<Response> {
   for (let attempt = 0; attempt < retries; attempt++) {
     const response = await fetch(url, options);
     if (response.ok) return response;
-    if (response.status === 429 && attempt < retries - 1) {
-      console.log(`Rate limited (429). Retrying in ${delay / 1000}s... (attempt ${attempt + 1}/${retries})`);
+    if (RETRYABLE_STATUSES.includes(response.status) && attempt < retries - 1) {
+      console.log(`API error (${response.status}). Retrying in ${delay / 1000}s... (attempt ${attempt + 1}/${retries})`);
       await new Promise(resolve => setTimeout(resolve, delay));
       delay *= 2;
       continue;
@@ -158,6 +161,21 @@ export async function fetchCriticalAssets(): Promise<Asset[]> {
     return cachedAssets;
   }
 
+  if (pendingRequest) {
+    console.log('Waiting for existing fetch request...');
+    return pendingRequest;
+  }
+
+  pendingRequest = _fetchCriticalAssetsImpl();
+  try {
+    const result = await pendingRequest;
+    return result;
+  } finally {
+    pendingRequest = null;
+  }
+}
+
+async function _fetchCriticalAssetsImpl(): Promise<Asset[]> {
   try {
     // Load risk zone data
     console.log('Loading GeoJSON risk zone data...');
