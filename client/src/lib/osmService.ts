@@ -132,8 +132,32 @@ function determineRiskLevel(
   return 'low';
 }
 
+let cachedAssets: Asset[] | null = null;
+let cacheTimestamp = 0;
+const CACHE_TTL = 30 * 60 * 1000; // 30 minutes
+
+async function fetchWithRetry(url: string, options: RequestInit, retries = 3, delay = 2000): Promise<Response> {
+  for (let attempt = 0; attempt < retries; attempt++) {
+    const response = await fetch(url, options);
+    if (response.ok) return response;
+    if (response.status === 429 && attempt < retries - 1) {
+      console.log(`Rate limited (429). Retrying in ${delay / 1000}s... (attempt ${attempt + 1}/${retries})`);
+      await new Promise(resolve => setTimeout(resolve, delay));
+      delay *= 2;
+      continue;
+    }
+    throw new Error(`OpenStreetMap API request failed: ${response.status}`);
+  }
+  throw new Error('Max retries exceeded');
+}
+
 // Fetch critical assets from OpenStreetMap
 export async function fetchCriticalAssets(): Promise<Asset[]> {
+  if (cachedAssets && (Date.now() - cacheTimestamp) < CACHE_TTL) {
+    console.log(`Returning ${cachedAssets.length} cached assets`);
+    return cachedAssets;
+  }
+
   try {
     // Load risk zone data
     console.log('Loading GeoJSON risk zone data...');
@@ -248,18 +272,14 @@ export async function fetchCriticalAssets(): Promise<Asset[]> {
       out center;
     `;
     
-    // Make the request to the Overpass API
-    const response = await fetch(OVERPASS_API_URL, {
+    // Make the request to the Overpass API with retry logic
+    const response = await fetchWithRetry(OVERPASS_API_URL, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/x-www-form-urlencoded',
       },
       body: 'data=' + encodeURIComponent(query),
     });
-    
-    if (!response.ok) {
-      throw new Error(`OpenStreetMap API request failed: ${response.status}`);
-    }
     
     const osmResponse = await response.json();
     const osmData = osmResponse.elements as OsmElement[];
@@ -379,6 +399,8 @@ export async function fetchCriticalAssets(): Promise<Asset[]> {
       
       console.log(`Manually identified ${manualFilteredAssets.length} assets in high/medium risk zones`);
       
+      cachedAssets = manualFilteredAssets;
+      cacheTimestamp = Date.now();
       return manualFilteredAssets;
     }
     
@@ -404,6 +426,8 @@ export async function fetchCriticalAssets(): Promise<Asset[]> {
       return getScore(b) - getScore(a);
     });
     
+    cachedAssets = filteredAssets;
+    cacheTimestamp = Date.now();
     return filteredAssets;
     
   } catch (error) {
