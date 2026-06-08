@@ -62,6 +62,59 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
+  // Overpass proxy. Browsers can reach overpass-api.de directly, but doing it server-side
+  // lets us send a descriptive User-Agent (overpass-api.de returns 406 to UA-less requests),
+  // retry transient errors, and share one cache across users instead of hammering Overpass.
+  const OVERPASS_URL = 'https://overpass-api.de/api/interpreter';
+  const OVERPASS_TTL = 30 * 60 * 1000; // 30 min
+  const overpassCache = new Map<string, { data: any; ts: number }>();
+  const overpassInflight = new Map<string, Promise<any>>();
+
+  const runOverpass = async (query: string): Promise<any> => {
+    const retryable = [429, 500, 502, 503, 504];
+    let delay = 2000;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const resp = await fetch(OVERPASS_URL, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/x-www-form-urlencoded',
+          'User-Agent': 'PortoRiskMap/1.0 (nbs-project@openearth.org)',
+          'Accept': 'application/json',
+        },
+        body: 'data=' + encodeURIComponent(query),
+        signal: AbortSignal.timeout(40000),
+      });
+      if (resp.ok) return resp.json();
+      if (retryable.includes(resp.status) && attempt < 2) {
+        await new Promise(r => setTimeout(r, delay)); delay *= 2; continue;
+      }
+      throw new Error(`Overpass request failed: ${resp.status}`);
+    }
+    throw new Error('Overpass: max retries exceeded');
+  };
+
+  app.post('/api/osm/overpass', async (req, res) => {
+    const query = req.body?.query;
+    if (typeof query !== 'string' || !query.trim()) {
+      return res.status(400).json({ error: 'query (Overpass QL) is required' });
+    }
+    try {
+      const cached = overpassCache.get(query);
+      if (cached && Date.now() - cached.ts < OVERPASS_TTL) {
+        return res.json(cached.data);
+      }
+      if (!overpassInflight.has(query)) {
+        overpassInflight.set(query, runOverpass(query).finally(() => overpassInflight.delete(query)));
+      }
+      const data = await overpassInflight.get(query)!;
+      overpassCache.set(query, { data, ts: Date.now() });
+      res.json(data);
+    } catch (error) {
+      console.error('Overpass proxy error:', error);
+      res.status(502).json({ error: 'Failed to fetch from OpenStreetMap', elements: [] });
+    }
+  });
+
   // AI Chat Routes
   app.post('/api/chat/query', async (req, res) => {
     try {

@@ -1,8 +1,7 @@
 import { Asset, AssetType, LatLng, RiskLevel } from '@/types';
 import * as turf from '@turf/turf';
 
-// Overpass API endpoint
-const OVERPASS_API_URL = 'https://overpass-api.de/api/interpreter';
+// Overpass is now called via the server proxy (/api/osm/overpass) — see server/routes.ts.
 
 // Bounding box coordinates for Porto Alegre
 const PORTO_ALEGRE_BBOX = {
@@ -290,17 +289,17 @@ async function _fetchCriticalAssetsImpl(): Promise<Asset[]> {
       out center;
     `;
     
-    // Make the request to the Overpass API with retry logic
-    const response = await fetchWithRetry(OVERPASS_API_URL, {
+    // Route through the server-side Overpass proxy (descriptive User-Agent + retry + shared
+    // cache). Browsers can't set User-Agent and overpass-api.de rate-limits per-IP; the proxy
+    // avoids both. See server/routes.ts /api/osm/overpass.
+    const response = await fetchWithRetry('/api/osm/overpass', {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/x-www-form-urlencoded',
-      },
-      body: 'data=' + encodeURIComponent(query),
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ query }),
     });
-    
+
     const osmResponse = await response.json();
-    const osmData = osmResponse.elements as OsmElement[];
+    const osmData = (osmResponse.elements ?? []) as OsmElement[];
     
     console.log(`Found ${osmData.length} raw elements from OpenStreetMap API`);
     
@@ -360,68 +359,22 @@ async function _fetchCriticalAssetsImpl(): Promise<Asset[]> {
     console.log(`Filtered down to ${filteredAssets.length} assets in high/medium risk zones`);
     
     if (filteredAssets.length === 0) {
-      console.log('No assets in high/medium risk zones - checking risk zones data:');
-      console.log(`High risk landslide zones: ${landslideHighRiskZones.features.length}`);
-      console.log(`Medium risk landslide zones: ${landslidemediumRiskZones.features.length}`);
-      console.log(`Low risk landslide zones: ${landslideLowRiskZones.features.length}`);
-      console.log(`High risk flood zones: ${floodHighRiskZones.features.length}`);
-      console.log(`Medium risk flood zones: ${floodMediumRiskZones.features.length}`);
-      console.log(`Low risk flood zones: ${floodLowRiskZones.features.length}`);
-      
-      console.log('Attempting to manually assign risk levels...');
-      
-      // For testing, assign risk levels to all assets
-      const allAssets: Asset[] = osmData.map((element: OsmElement, index: number) => {
-        let lat, lng;
-        
-        if (element.type === 'node') {
-          lat = element.lat;
-          lng = element.lon;
-        } else {
-          lat = element.center?.lat || 0;
-          lng = element.center?.lon || 0;
-        }
-        
-        if (!lat || !lng) {
-          lat = -30.0346;
-          lng = -51.2177;
-        }
-        
-        const location: LatLng = { lat, lng };
-        const assetType = mapOsmTypeToAssetType(element.tags);
-        const name = getOsmName(element.tags);
-        
-        // Randomly assign risk levels for testing
-        // In production, this would be based on actual risk data
-        const riskLevels: RiskLevel[] = ['high', 'medium', 'low'];
-        const landslideRisk = riskLevels[Math.floor(Math.random() * 3)] as RiskLevel;
-        const floodRisk = riskLevels[Math.floor(Math.random() * 3)] as RiskLevel;
-        
-        return {
-          id: index + 1,
-          name,
-          type: assetType,
-          floodRisk,
-          landslideRisk,
-          location
-        };
+      // No assets fell inside a high/medium risk zone. Return the real (empty) result rather
+      // than fabricating risk levels — the previous Math.random() fallback corrupted the data
+      // the AI chat indexes (schools/hospitals got random flood/landslide risk), which is the
+      // actual cause of "wrong schools in flood zones" (ON-5750), not a vector-search bug.
+      console.warn('No critical assets in high/medium risk zones.', {
+        landslideHigh: landslideHighRiskZones.features.length,
+        landslideMedium: landslidemediumRiskZones.features.length,
+        floodHigh: floodHighRiskZones.features.length,
+        floodMedium: floodMediumRiskZones.features.length,
+        rawElements: osmData.length,
       });
-      
-      // Filter to include only assets with at least one high/medium risk
-      const manualFilteredAssets = allAssets.filter(asset => 
-        asset.landslideRisk === 'high' || 
-        asset.landslideRisk === 'medium' || 
-        asset.floodRisk === 'high' || 
-        asset.floodRisk === 'medium'
-      );
-      
-      console.log(`Manually identified ${manualFilteredAssets.length} assets in high/medium risk zones`);
-      
-      cachedAssets = manualFilteredAssets;
+      cachedAssets = [];
       cacheTimestamp = Date.now();
-      return manualFilteredAssets;
+      return [];
     }
-    
+
     // Sort assets by combined risk level (prioritize assets at risk from both hazards)
     filteredAssets.sort((a, b) => {
       // Calculate a risk score where:
@@ -449,16 +402,9 @@ async function _fetchCriticalAssetsImpl(): Promise<Asset[]> {
     return filteredAssets;
     
   } catch (error) {
+    // Return an empty list on failure — never a fake "Error loading assets" asset, which
+    // previously got indexed as a real critical_asset and polluted AI-chat results.
     console.error('Error in fetchCriticalAssets:', error);
-    
-    // Return a fallback asset for debugging
-    return [{
-      id: 999,
-      name: 'Error loading assets - ' + (error instanceof Error ? error.message : 'Unknown error'),
-      type: 'other',
-      floodRisk: 'low',
-      landslideRisk: 'high',
-      location: { lat: -30.0346, lng: -51.2177 }  // Center of Porto Alegre
-    }];
+    return [];
   }
 }
