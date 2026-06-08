@@ -252,7 +252,20 @@ const AssetsTab: React.FC = () => {
       
       {filteredAssets.length === 0 && (
         <div className="bg-white rounded shadow-sm p-3 mb-3 text-center text-gray-500">
-          No assets match the current filters. Try adjusting your filters.
+          {assets.length === 0 ? (
+            <>
+              <p>No critical assets loaded.</p>
+              <p className="text-xs mt-1">The map data service (OpenStreetMap) may be temporarily unavailable.</p>
+              <button
+                onClick={() => window.location.reload()}
+                className="mt-2 bg-primary text-white px-3 py-1 rounded text-sm"
+              >
+                Retry
+              </button>
+            </>
+          ) : (
+            'No assets match the current filters. Try adjusting your filters.'
+          )}
         </div>
       )}
     </div>
