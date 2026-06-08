@@ -4,7 +4,6 @@ import { Input } from '@/components/ui/input';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Separator } from '@/components/ui/separator';
-import { Badge } from '@/components/ui/badge';
 import { MessageCircle, Send, Bot, User, AlertCircle, MapPin } from 'lucide-react';
 import { useAppContext } from '@/contexts/AppContext';
 import { apiRequest } from '@/lib/queryClient';
@@ -21,6 +20,9 @@ interface ChatMessage {
     ids: number[];
     summary?: string;
     coordinates?: Array<{lat: number, lng: number, name: string}>;
+    features?: Array<{ id: string; name: string; type?: string; layer: string; lat: number; lng: number; floodRisk?: string | null; landslideRisk?: string | null }>;
+    hazardFocus?: { hazard: 'flood' | 'landslide'; level: 'high' | 'medium' | 'all' };
+    focusFeatureId?: string;
   };
 }
 
@@ -160,28 +162,53 @@ const AIChatBox: React.FC<AIChatBoxProps> = ({ map, onMapAction }) => {
     onMapAction(action);
   };
 
+  const riskChip = (label: string, level?: string | null) => {
+    if (!level) return null;
+    const cls = level === 'high' ? 'bg-red-100 text-red-700'
+      : level === 'medium' ? 'bg-amber-100 text-amber-700'
+      : 'bg-gray-100 text-gray-600';
+    return (
+      <span className={`text-[10px] px-1.5 py-0.5 rounded-full ${cls}`}>
+        {label} {level.charAt(0).toUpperCase() + level.slice(1)}
+      </span>
+    );
+  };
+
   const renderAction = (action: ChatMessage['action']) => {
     if (!action) return null;
+    const features = action.features ?? [];
+    if (features.length === 0) return null;
 
     return (
-      <div 
-        className="mt-2 p-2 bg-blue-50 rounded-lg border border-blue-200 cursor-pointer hover:bg-blue-100 transition-colors"
-        onClick={() => handleMapActionClick(action)}
-      >
-        <div className="flex items-center gap-2 text-sm text-blue-700">
-          <MapPin className="w-4 h-4" />
-          <span className="font-medium">Map Action:</span>
-          <Badge variant="secondary" className="capitalize">
-            {action.action}
-          </Badge>
-        </div>
-        {action.ids.length > 0 && (
-          <div className="text-xs text-blue-600 mt-1">
-            Found {action.ids.length} features in layer: {action.layer}
-          </div>
-        )}
-        <div className="text-xs text-blue-500 mt-1 opacity-75">
-          Click to highlight on map again
+      <div className="mt-2 space-y-1">
+        <button
+          className="flex items-center gap-1.5 text-xs text-blue-700 hover:text-blue-900"
+          onClick={() => handleMapActionClick(action)}
+        >
+          <MapPin className="w-3.5 h-3.5" />
+          <span className="font-medium">Show all {features.length} on map</span>
+        </button>
+        <div className="space-y-1">
+          {features.slice(0, 8).map((f, i) => (
+            <button
+              key={f.id}
+              className="w-full text-left p-1.5 rounded-md border border-gray-200 bg-white hover:border-blue-300 hover:bg-blue-50 transition-colors flex items-start gap-2"
+              onClick={() => onMapAction?.({ ...action, focusFeatureId: f.id })}
+              title="Zoom to this facility"
+            >
+              <span className="text-[10px] font-semibold text-gray-400 mt-0.5 w-4 text-right flex-shrink-0">{i + 1}</span>
+              <span className="flex-1 min-w-0">
+                <span className="block text-xs font-medium text-gray-800 truncate">{f.name}</span>
+                <span className="flex flex-wrap gap-1 mt-0.5">
+                  {riskChip('Flood', f.floodRisk)}
+                  {riskChip('Landslide', f.landslideRisk)}
+                </span>
+              </span>
+            </button>
+          ))}
+          {features.length > 8 && (
+            <div className="text-[10px] text-gray-400 pl-6">+{features.length - 8} more on the map</div>
+          )}
         </div>
       </div>
     );

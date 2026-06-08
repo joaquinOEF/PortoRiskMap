@@ -33,12 +33,28 @@ interface GeoFeatureDoc {
   properties: any;
 }
 
+// A real, server-grounded facility record attached to the response. The client highlights
+// from these directly (name, lat/lng, risk) — no LLM-echoed IDs to resolve, no parsing.
+interface HighlightFeature {
+  id: string;
+  name: string;
+  type?: string;
+  layer: string;
+  lat: number;
+  lng: number;
+  floodRisk?: string | null;
+  landslideRisk?: string | null;
+}
+
 interface MapAction {
   action: "highlight" | "zoom" | "summarise";
   layer: string;
   ids: number[];
   summary?: string;
   coordinates?: Array<{lat: number, lng: number, name: string}>;
+  features?: HighlightFeature[];
+  // Which risk-zone perimeter the client should outline around the features.
+  hazardFocus?: { hazard: "flood" | "landslide"; level: "high" | "medium" | "all" };
 }
 
 // Function schema for OpenAI
@@ -293,9 +309,12 @@ export class AIChatService {
         });
 
         contextDocs = searchResult.map((result: any) => ({
+          id: result.id,
           content: result.payload?.content,
           feature_id: result.payload?.feature_id,
           layer: result.payload?.layer,
+          centroid_lat: result.payload?.centroid_lat,
+          centroid_lng: result.payload?.centroid_lng,
           properties: result.payload?.properties
         }));
       } else {
@@ -375,9 +394,12 @@ export class AIChatService {
         }
         
         contextDocs = finalSearchResults.map(result => ({
+          id: result.id,
           content: result.payload?.content,
           feature_id: result.payload?.feature_id,
           layer: result.payload?.layer,
+          centroid_lat: result.payload?.centroid_lat,
+          centroid_lng: result.payload?.centroid_lng,
           properties: result.payload?.properties
         }));
       }
@@ -388,9 +410,33 @@ export class AIChatService {
         console.log('Sample document:', contextDocs[0]);
       }
 
-      // Generate response using OpenAI
-      const response = await this.generateResponse(userQuery, contextDocs);
-      return response;
+      // Build the highlight features DETERMINISTICALLY from the retrieved asset docs —
+      // never from LLM-echoed IDs. The client highlights from these real records.
+      const features: HighlightFeature[] = contextDocs
+        .filter(d => d.layer === 'critical_assets')
+        .map(d => ({
+          id: String(d.id ?? `asset_${d.feature_id}`),
+          name: d.properties?.name || 'Unnamed facility',
+          type: d.properties?.type,
+          layer: d.layer,
+          lat: d.centroid_lat,
+          lng: d.centroid_lng,
+          floodRisk: d.properties?.flood_risk ?? null,
+          landslideRisk: d.properties?.landslide_risk ?? null,
+        }))
+        .filter(f => typeof f.lat === 'number' && typeof f.lng === 'number');
+
+      const hazardFocus = this.deriveHazardFocus(userQuery);
+      const summary = await this.generateSummary(userQuery, contextDocs, features);
+
+      return {
+        action: features.length > 0 ? "highlight" : "summarise",
+        layer: "critical_assets",
+        ids: [],
+        summary,
+        features,
+        hazardFocus,
+      };
 
     } catch (error) {
       console.error("Error querying features:", error);
@@ -401,6 +447,16 @@ export class AIChatService {
         summary: "Sorry, I encountered an error processing your request."
       };
     }
+  }
+
+  /** Which risk-zone perimeter to outline, from the query wording. */
+  private deriveHazardFocus(userQuery: string): { hazard: "flood" | "landslide"; level: "high" | "medium" | "all" } {
+    const q = userQuery.toLowerCase();
+    const hazard: "flood" | "landslide" =
+      /landslide|deslizamento|slope/.test(q) && !/flood|inunda|alag/.test(q) ? "landslide" : "flood";
+    const level: "high" | "medium" | "all" =
+      /\bhigh\b|alto|elevad/.test(q) ? "high" : /\bmedium\b|m[ée]dio|moderate/.test(q) ? "medium" : "all";
+    return { hazard, level };
   }
 
   private bboxToH3Cells(bbox: [number, number, number, number]): string[] {
@@ -513,95 +569,61 @@ export class AIChatService {
     return response;
   }
 
-  private async generateResponse(userQuery: string, contextDocs: any[]): Promise<MapAction> {
-    const contextText = contextDocs.map((doc, idx) => 
-      `Document ${idx + 1}: ${doc.content} | id=${doc.feature_id} layer=${doc.layer}`
-    ).join('\n');
+  /**
+   * Clean, city-facing prose summary. The LLM only writes the summary — it does NOT pick
+   * which features to highlight (the server does that deterministically) and must NOT emit
+   * coordinates or IDs. The map carries location; the text carries interpretation.
+   */
+  private async generateSummary(userQuery: string, contextDocs: any[], features: HighlightFeature[]): Promise<string> {
+    // Plain-language context: facility names + risk bands only (no coordinates, no IDs).
+    const assetLines = features.slice(0, 25).map(f => {
+      const bits = [
+        f.floodRisk ? `flood ${f.floodRisk}` : null,
+        f.landslideRisk ? `landslide ${f.landslideRisk}` : null,
+      ].filter(Boolean).join(', ');
+      return `- ${f.name}${f.type ? ` (${f.type})` : ''}${bits ? ` — ${bits}` : ''}`;
+    });
+    const zoneLines = contextDocs
+      .filter(d => d.layer !== 'critical_assets')
+      .slice(0, 5)
+      .map(d => `- risk zone: ${d.layer}`);
+    const context = [
+      assetLines.length ? `Facilities (${features.length} total):\n${assetLines.join('\n')}` : 'No matching facilities found.',
+      zoneLines.length ? `\nRelevant risk areas:\n${zoneLines.join('\n')}` : '',
+    ].join('\n');
 
     const messages = [
       {
         role: "system" as const,
-        content: "You are FlowAtlas, a precise map assistant for Porto Alegre risk analysis. " +
-                "CRITICAL: Your responses must be SPECIFIC and DETAILED, never vague. " +
-                "When the user asks about schools/hospitals/infrastructure: " +
-                "1. Extract EXACT names from the context data " +
-                "2. Include SPECIFIC coordinates and risk levels " +
-                "3. Count the total number found " +
-                "4. Provide DETAILED summary with facility names " +
-                "EXAMPLE good response: 'Found 3 schools in high flood risk zones: Escola Tancredo Neves (high flood risk, medium landslide risk), Colégio Maria Imaculada (high flood, low landslide), and Centro Educacional São Carlos (high flood, high landslide).' " +
-                "NEVER say vague things like 'I found some relevant information'. " +
-                "ALWAYS include specific facility names, exact risk levels, and precise location details from the context data."
+        content:
+          "You are the Porto Alegre Risk Assistant, helping city staff understand climate risk. " +
+          "Write a SHORT, clear answer for a non-technical city audience. Rules:\n" +
+          "- Lead with the count and what was found (e.g. \"7 schools are in high flood-risk areas.\").\n" +
+          "- Name up to ~5 of the most relevant facilities with their risk levels; if there are more, say \"…and N more\".\n" +
+          "- End with one plain-language sentence on why it matters or a suggested next step.\n" +
+          "- NEVER include coordinates, latitude/longitude, raw IDs, or database/layer jargon. The map already shows locations.\n" +
+          "- 2–4 sentences total. Only use facts from the context; if nothing matches, say so plainly.",
       },
       {
         role: "user" as const,
-        content: `Query: ${userQuery}\n\nAvailable context:\n${contextText}`
-      }
+        content: `Question: ${userQuery}\n\nContext:\n${context}`,
+      },
     ];
 
     try {
       const response = await openai.chat.completions.create({
         model: "gpt-4o",
         messages,
-        functions: [mapActionSchema],
-        function_call: "auto",
-        temperature: 0.1
+        temperature: 0.3,
+        max_tokens: 220,
       });
-
-      const choice = response.choices[0];
-      
-      if (choice.finish_reason === "function_call" && choice.message.function_call) {
-        const result = JSON.parse(choice.message.function_call.arguments);
-        
-        // Enhance with geographic context for directional queries
-        if (/\b(north|south|east|west|center|central|centro)\b/i.test(userQuery) && result.summary) {
-          result.summary = this.enhanceResponseWithGeography(result.summary, contextDocs);
-        }
-        
-        return this.enhanceMapActionWithCoordinates(result, contextDocs);
-      } else if (choice.message.content) {
-        // Fallback: try to parse as JSON
-        try {
-          const result = JSON.parse(choice.message.content);
-          
-          // Enhance with geographic context for directional queries
-          if (/\b(north|south|east|west|center|central|centro)\b/i.test(userQuery) && result.summary) {
-            result.summary = this.enhanceResponseWithGeography(result.summary, contextDocs);
-          }
-          
-          return this.enhanceMapActionWithCoordinates(result, contextDocs);
-        } catch {
-          let summary = choice.message.content;
-          
-          // Enhance with geographic context for directional queries
-          if (/\b(north|south|east|west|center|central|centro)\b/i.test(userQuery)) {
-            summary = this.enhanceResponseWithGeography(summary, contextDocs);
-          }
-          
-          const result: MapAction = {
-            action: "summarise" as const,
-            layer: "general",
-            ids: [],
-            summary: summary
-          };
-          return this.enhanceMapActionWithCoordinates(result, contextDocs);
-        }
-      }
-
-      return {
-        action: "summarise",
-        layer: "general", 
-        ids: [],
-        summary: "I couldn't process that request. Could you rephrase it?"
-      };
-
+      return response.choices[0]?.message?.content?.trim()
+        || (features.length ? `Found ${features.length} matching facilities.` : "I couldn't find matching facilities for that question.");
     } catch (error) {
-      console.error("Error generating OpenAI response:", error);
-      return {
-        action: "summarise",
-        layer: "error",
-        ids: [],
-        summary: "Sorry, I encountered an error generating a response."
-      };
+      console.error("Error generating summary:", error);
+      return features.length
+        ? `Found ${features.length} matching facilities (summary unavailable).`
+        : "Sorry, I encountered an error generating a response.";
     }
   }
 

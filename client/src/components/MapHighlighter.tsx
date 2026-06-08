@@ -1,9 +1,59 @@
 import React, { useEffect, useRef } from 'react';
 import L from 'leaflet';
+import * as turf from '@turf/turf';
+
+interface HighlightFeature {
+  id: string;
+  name: string;
+  type?: string;
+  layer: string;
+  lat: number;
+  lng: number;
+  floodRisk?: string | null;
+  landslideRisk?: string | null;
+}
 
 interface MapHighlighterProps {
   map: L.Map | null;
   action: any;
+}
+
+// Color a facility by its most severe hazard (flood = blue, landslide = amber).
+function riskColor(f: HighlightFeature): string {
+  if (f.floodRisk === 'high') return '#1d4ed8';
+  if (f.landslideRisk === 'high') return '#b45309';
+  if (f.floodRisk === 'medium') return '#3b82f6';
+  if (f.landslideRisk === 'medium') return '#d97706';
+  return '#6b7280';
+}
+
+const escapeHtml = (s: string) =>
+  String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c] as string));
+
+const cap = (s?: string | null) => (s ? s.charAt(0).toUpperCase() + s.slice(1) : '—');
+
+function popupHtml(index: number, f: HighlightFeature): string {
+  const risk = [
+    f.floodRisk ? `Flood: <b>${cap(f.floodRisk)}</b>` : '',
+    f.landslideRisk ? `Landslide: <b>${cap(f.landslideRisk)}</b>` : '',
+  ].filter(Boolean).join(' &middot; ');
+  return `<div style="font-family: sans-serif; min-width: 180px;">
+    <div style="font-weight: 600; color: #111827; margin-bottom: 4px;">${index + 1}. ${escapeHtml(f.name)}</div>
+    ${f.type ? `<div style="font-size: 12px; color: #6b7280; margin-bottom: 4px; text-transform: capitalize;">${escapeHtml(f.type)}</div>` : ''}
+    ${risk ? `<div style="font-size: 13px; color: #374151;">${risk}</div>` : ''}
+  </div>`;
+}
+
+function numberedIcon(index: number, color: string): L.DivIcon {
+  return L.divIcon({
+    className: 'ai-highlight-pin',
+    html: `<div style="background:${color};width:24px;height:24px;border-radius:50% 50% 50% 0;transform:rotate(-45deg);border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.4);display:flex;align-items:center;justify-content:center;">
+        <span style="transform:rotate(45deg);color:#fff;font:bold 12px sans-serif;">${index + 1}</span>
+      </div>`,
+    iconSize: [24, 24],
+    iconAnchor: [12, 24],
+    popupAnchor: [0, -22],
+  });
 }
 
 const MapHighlighter: React.FC<MapHighlighterProps> = ({ map, action }) => {
@@ -11,157 +61,84 @@ const MapHighlighter: React.FC<MapHighlighterProps> = ({ map, action }) => {
 
   useEffect(() => {
     if (!map) return;
-
-    // Initialize highlight layer if needed
     if (!highlightLayerRef.current) {
       highlightLayerRef.current = L.layerGroup().addTo(map);
     }
+    const layer = highlightLayerRef.current;
+    layer.clearLayers();
 
-    const highlightLayer = highlightLayerRef.current;
+    if (!action) return;
 
-    // Clear previous highlights
-    highlightLayer.clearLayers();
+    const features: HighlightFeature[] = Array.isArray(action.features)
+      ? action.features.filter((f: any) => typeof f.lat === 'number' && typeof f.lng === 'number')
+      : [];
 
-    if (action) {
-      console.log('🎯 Processing AI map action:', action);
+    if (features.length === 0) return;
 
-      if (action.action === 'highlight') {
-        // For highlight actions, show markers for coordinates or fallback to IDs
-        if (action.coordinates && action.coordinates.length > 0) {
-          console.log('🎯 Showing coordinates from highlight action:', action.coordinates);
-          showHighlights(action, highlightLayer, map);
-        } else if (action.ids && action.ids.length > 0) {
-          showHighlights(action, highlightLayer, map);
-        }
-      } else if (action.action === 'summarise') {
-        // For summarise actions with coordinates, show them as highlights
-        if (action.coordinates && action.coordinates.length > 0) {
-          console.log('🎯 Showing coordinates from summarise action:', action.coordinates);
-          showHighlights(action, highlightLayer, map);
-        } else if (action.summary) {
-          showSummaryPopup(action.summary, map);
-        }
-      } else if (action.action === 'zoom' && action.ids && action.ids.length > 0) {
-        // Just center the map for now
-        map.setView([-30.0346, -51.2177], 13);
-      }
-    }
+    const markerById = new Map<string, L.Marker>();
+    const positions: [number, number][] = [];
 
-    return () => {
-      if (highlightLayerRef.current) {
-        map.removeLayer(highlightLayerRef.current);
-        highlightLayerRef.current = null;
-      }
-    };
-  }, [map, action]);
-
-  const showHighlights = (action: any, highlightLayer: L.LayerGroup, map: L.Map) => {
-    const { ids, layer: layerName, coordinates, summary } = action;
-    
-    // If we have specific coordinates from the AI response, use them
-    const coordinatesArray = coordinates || [];
-    let markerPositions: [number, number][] = [];
-    
-    if (coordinatesArray.length > 0) {
-      // Use actual coordinates provided by AI
-      markerPositions = coordinatesArray.map((coord: any) => [coord.lat, coord.lng]);
-    } else {
-      // Fallback: create positions based on IDs around Porto Alegre
-      markerPositions = ids.map((id: number) => {
-        const centerLat = -30.0346;
-        const centerLng = -51.2177;
-        const seed = id * 123.456; // Deterministic positioning
-        const offsetLat = centerLat + (Math.sin(seed) * 0.08);
-        const offsetLng = centerLng + (Math.cos(seed) * 0.08);
-        return [offsetLat, offsetLng] as [number, number];
-      });
-    }
-
-    // Create individual markers for each school/facility
-    markerPositions.forEach((position, index) => {
-      const marker = L.circleMarker(position, {
-        radius: 15,
-        fillColor: '#ff6b35',
-        color: '#ffffff',
-        weight: 3,
-        opacity: 1,
-        fillOpacity: 0.9
-      });
-
-      const facilityName = coordinatesArray[index]?.name || `Facility ${ids[index]}`;
-      marker.bindPopup(`
-        <div style="font-family: sans-serif; min-width: 200px;">
-          <div style="font-weight: bold; color: #1f2937; margin-bottom: 6px; font-size: 16px;">${facilityName}</div>
-          <div style="font-size: 14px; color: #6b7280; margin-bottom: 4px;">Layer: ${layerName}</div>
-          <div style="font-size: 14px; color: #6b7280; margin-bottom: 4px;">ID: ${ids[index]}</div>
-          <div style="font-size: 12px; color: #374151;">Coordinates: ${position[0].toFixed(6)}, ${position[1].toFixed(6)}</div>
-        </div>
-      `);
-
-      marker.addTo(highlightLayer);
-
-      // Animate marker appearance
-      setTimeout(() => {
-        marker.openPopup();
-        setTimeout(() => marker.closePopup(), 3000);
-      }, index * 500);
+    features.forEach((f, i) => {
+      const pos: [number, number] = [f.lat, f.lng];
+      positions.push(pos);
+      const marker = L.marker(pos, { icon: numberedIcon(i, riskColor(f)) })
+        .bindPopup(popupHtml(i, f));
+      marker.addTo(layer);
+      markerById.set(f.id, marker);
     });
 
-    // Create a convex hull polygon around all markers if we have multiple
-    if (markerPositions.length > 2) {
-      const polygon = L.polygon(markerPositions, {
-        color: '#3b82f6',
-        weight: 2,
-        opacity: 0.8,
-        fillColor: '#3b82f6',
-        fillOpacity: 0.1
-      });
-      
-      polygon.bindPopup(`
-        <div style="font-family: sans-serif; max-width: 250px;">
-          <div style="font-weight: bold; color: #1f2937; margin-bottom: 8px;">Risk Area</div>
-          <div style="font-size: 14px; color: #6b7280;">${markerPositions.length} facilities found in this area</div>
-          ${summary ? `<div style="font-size: 13px; color: #374151; margin-top: 8px; line-height: 1.4;">${summary}</div>` : ''}
-        </div>
-      `);
-      
-      polygon.addTo(highlightLayer);
+    // Risk-zone perimeter: outline the actual hazard polygons containing these facilities.
+    if (action.hazardFocus) {
+      void addPerimeter(action.hazardFocus, features, layer);
     }
 
-    // Fit map to show all markers
-    if (markerPositions.length > 0) {
-      const group = L.featureGroup(highlightLayer.getLayers());
-      map.fitBounds(group.getBounds(), { padding: [20, 20] });
+    // Focus a single facility (a chat card was clicked) vs fit to all.
+    const focusId: string | undefined = action.focusFeatureId;
+    const focused = focusId ? features.find((f) => f.id === focusId) : undefined;
+    if (focused) {
+      map.setView([focused.lat, focused.lng], 16, { animate: true });
+      markerById.get(focused.id)?.openPopup();
+    } else if (positions.length > 0) {
+      map.fitBounds(L.latLngBounds(positions).pad(0.15), { maxZoom: 15 });
     }
+  }, [map, action]);
 
-    // Auto-clear highlights after 12 seconds (longer to allow viewing)
-    setTimeout(() => {
-      highlightLayer.clearLayers();
-    }, 12000);
-  };
-
-  const showSummaryPopup = (summary: string, map: L.Map) => {
-    const popup = L.popup({
-      closeOnClick: true,
-      autoClose: true,
-      closeButton: true
-    })
-      .setLatLng([-30.0346, -51.2177])
-      .setContent(`
-        <div style="max-width: 250px; font-family: sans-serif;">
-          <div style="font-weight: bold; color: #2563eb; margin-bottom: 8px;">AI Analysis</div>
-          <div style="font-size: 14px; line-height: 1.4; color: #1f2937;">${summary}</div>
-        </div>
-      `)
-      .openOn(map);
-
-    // Auto-close after 6 seconds
-    setTimeout(() => {
-      map.closePopup(popup);
-    }, 6000);
-  };
-
-  return null; // This component only handles map interactions
+  return null;
 };
+
+// Fetch the relevant hazard GeoJSON, keep only polygons that contain a highlighted facility,
+// and draw a clean soft outline (the real "perimeter" the facilities sit in).
+async function addPerimeter(
+  hazardFocus: { hazard: 'flood' | 'landslide'; level: 'high' | 'medium' | 'all' },
+  features: HighlightFeature[],
+  layer: L.LayerGroup,
+): Promise<void> {
+  try {
+    const prefix = hazardFocus.hazard === 'landslide' ? 'landslide' : 'flooding';
+    const level = hazardFocus.level === 'all' ? 'high' : hazardFocus.level;
+    const res = await fetch(`/data/${prefix}_${level}.geojson`);
+    if (!res.ok) return;
+    const gj = await res.json();
+    const polys = (gj.features || []).filter((poly: any) => {
+      if (!poly?.geometry) return false;
+      return features.some((f) => {
+        try {
+          return turf.booleanPointInPolygon(turf.point([f.lng, f.lat]), poly as any);
+        } catch {
+          return false;
+        }
+      });
+    });
+    if (polys.length === 0) return;
+    const color = hazardFocus.hazard === 'landslide' ? '#b45309' : '#2563eb';
+    const outline = L.geoJSON({ type: 'FeatureCollection', features: polys } as any, {
+      style: { color, weight: 2, opacity: 0.9, fillColor: color, fillOpacity: 0.12 },
+    });
+    outline.addTo(layer);
+    outline.bringToBack();
+  } catch {
+    // perimeter is best-effort; markers still render
+  }
+}
 
 export default MapHighlighter;
