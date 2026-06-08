@@ -143,7 +143,6 @@ async function fetchWithRetry(url: string, options: RequestInit, retries = 3, de
     const response = await fetch(url, options);
     if (response.ok) return response;
     if (RETRYABLE_STATUSES.includes(response.status) && attempt < retries - 1) {
-      console.log(`API error (${response.status}). Retrying in ${delay / 1000}s... (attempt ${attempt + 1}/${retries})`);
       await new Promise(resolve => setTimeout(resolve, delay));
       delay *= 2;
       continue;
@@ -156,12 +155,10 @@ async function fetchWithRetry(url: string, options: RequestInit, retries = 3, de
 // Fetch critical assets from OpenStreetMap
 export async function fetchCriticalAssets(): Promise<Asset[]> {
   if (cachedAssets && (Date.now() - cacheTimestamp) < CACHE_TTL) {
-    console.log(`Returning ${cachedAssets.length} cached assets`);
     return cachedAssets;
   }
 
   if (pendingRequest) {
-    console.log('Waiting for existing fetch request...');
     return pendingRequest;
   }
 
@@ -177,7 +174,6 @@ export async function fetchCriticalAssets(): Promise<Asset[]> {
 async function _fetchCriticalAssetsImpl(): Promise<Asset[]> {
   try {
     // Load risk zone data
-    console.log('Loading GeoJSON risk zone data...');
     
     // Landslide risk data
     let landslideHighRiskZones, landslidemediumRiskZones, landslideLowRiskZones;
@@ -208,7 +204,6 @@ async function _fetchCriticalAssetsImpl(): Promise<Asset[]> {
     }
     
     // Query to find critical facilities
-    console.log('Fetching assets from OpenStreetMap...');
     const query = `
       [out:json][timeout:25];
       (
@@ -274,7 +269,6 @@ async function _fetchCriticalAssetsImpl(): Promise<Asset[]> {
     const osmResponse = await response.json();
     const osmData = (osmResponse.elements ?? []) as OsmElement[];
     
-    console.log(`Found ${osmData.length} raw elements from OpenStreetMap API`);
     
     // Process the OSM data into Asset format
     const assetsRaw: (Asset | null)[] = osmData.map((element: OsmElement, index: number) => {
@@ -329,7 +323,6 @@ async function _fetchCriticalAssetsImpl(): Promise<Asset[]> {
     // Filter out nulls and sort by risk level
     const filteredAssets: Asset[] = assetsRaw.filter(Boolean) as Asset[];
     
-    console.log(`Filtered down to ${filteredAssets.length} assets in high/medium risk zones`);
     
     if (filteredAssets.length === 0) {
       // No assets fell inside a high/medium risk zone. Return the real (empty) result rather

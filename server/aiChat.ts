@@ -58,22 +58,6 @@ interface MapAction {
   hazardFocus?: { hazard: "flood" | "landslide"; level: "high" | "medium" | "all" };
 }
 
-// Function schema for OpenAI
-const mapActionSchema = {
-  name: "map_action",
-  description: "Tell the client which map features to show or summarise",
-  parameters: {
-    type: "object",
-    properties: {
-      action: { type: "string", enum: ["highlight", "zoom", "summarise"] },
-      layer: { type: "string" },
-      ids: { type: "array", items: { type: "integer" } },
-      summary: { type: "string" }
-    },
-    required: ["action", "layer", "ids"]
-  }
-};
-
 export class AIChatService {
   private collectionName = "porto_alegre_features";
   private qdrant: QdrantClient | null = null;
@@ -98,7 +82,6 @@ export class AIChatService {
         });
       }
       
-      console.log("Qdrant initialized successfully");
     } catch (error) {
       console.error("Error initializing Qdrant, using in-memory storage:", error);
       this.qdrant = null;
@@ -191,7 +174,6 @@ export class AIChatService {
                      `School location coordinates: ${feature.geometry.coordinates[1]}, ${feature.geometry.coordinates[0]}. ` +
                      `Educational institution details: ${props.description || 'School facility'}.`;
         
-        console.log(`📚 Created school content: ${description.substring(0, 100)}...`);
       } else if (props.is_hospital || props.type === 'healthcare') {
         description = `HOSPITAL HEALTHCARE FACILITY: "${assetName}" is a hospital and medical facility in Porto Alegre. ` +
                      `Hospital name: ${assetName}. Healthcare institution type: ${props.type}. ` +
@@ -267,7 +249,6 @@ export class AIChatService {
         } else {
           // Store in memory
           inMemoryStore.push(...points);
-          console.log(`📝 Stored ${points.length} features in memory. Total stored: ${inMemoryStore.length}`);
         }
       }
     } catch (error) {
@@ -339,7 +320,6 @@ export class AIChatService {
             acc[r.payload.layer] = (acc[r.payload.layer] || 0) + 1;
             return acc;
           }, {} as Record<string, number>);
-          console.log(`🔍 Search results by layer:`, layerCounts);
           
           // Smart asset filtering: less restrictive, more comprehensive
           let assetResults = searchResults.filter(r => r.payload.layer === 'critical_assets');
@@ -347,7 +327,6 @@ export class AIChatService {
           
           // For infrastructure queries, try multiple strategies
           if (isAssetQuery) {
-            console.log(`📍 Found ${assetResults.length} asset documents in search results`);
             
             // More flexible asset type filtering
             if (isSchoolQuery && !isHospitalQuery) {
@@ -356,7 +335,6 @@ export class AIChatService {
                 r.payload.properties?.type === 'education' ||
                 /school|education|university|college|creche/i.test(r.payload.properties?.name || '')
               );
-              console.log(`🏫 Filtered for education facilities: ${assetResults.length} found`);
             } else if (isHospitalQuery && !isSchoolQuery) {
               assetResults = assetResults.filter(r => 
                 r.payload.properties?.is_hospital || 
@@ -364,12 +342,10 @@ export class AIChatService {
                 r.payload.properties?.type === 'hospital' ||
                 /hospital|clinic|health|medical|emergency|saúde/i.test(r.payload.properties?.name || '')
               );
-              console.log(`🏥 Filtered for healthcare facilities: ${assetResults.length} found`);
             }
             
             // If no assets found in similarity search, do comprehensive manual search
             if (assetResults.length === 0) {
-              console.log(`⚠️ No asset documents found in similarity search. Doing comprehensive manual search...`);
               const allAssets = inMemoryStore.filter(r => r.payload.layer === 'critical_assets');
               
               if (isSchoolQuery) {
@@ -384,10 +360,8 @@ export class AIChatService {
             
             // Combine assets with relevant risk zone data
             finalSearchResults = [...assetResults, ...riskResults.slice(0, Math.max(0, 15 - assetResults.length))];
-            console.log(`🎯 Combined search: ${assetResults.length} assets + ${Math.min(riskResults.length, 15 - assetResults.length)} risk zones`);
           } else if (isAreaQuery) {
             // For area/neighborhood queries, prioritize risk zone data
-            console.log(`🗺️ Area query detected, prioritizing risk zone data`);
             finalSearchResults = [...riskResults.slice(0, 10), ...assetResults.slice(0, 5)];
           } else {
             // General search: balanced mix
@@ -407,9 +381,7 @@ export class AIChatService {
       }
 
       // Debug: Log what documents were found
-      console.log(`🔍 Search found ${contextDocs.length} documents for query: "${userQuery}"`);
       if (contextDocs.length > 0) {
-        console.log('Sample document:', contextDocs[0]);
       }
 
       // Build the highlight features DETERMINISTICALLY from the retrieved asset docs —
@@ -463,7 +435,10 @@ export class AIChatService {
 
   private bboxToH3Cells(bbox: [number, number, number, number]): string[] {
     const [west, south, east, north] = bbox;
-    
+    // Inverted/degenerate bbox → no cells (avoids silently returning an empty filter that
+    // would behave like "no spatial filter at all").
+    if (!(south < north) || !(west < east)) return [];
+
     try {
       // Generate spatial hash keys for the bbox area
       const cellSize = 0.01; // Approximate cell size
@@ -506,69 +481,8 @@ export class AIChatService {
     const dotProduct = a.reduce((sum, ai, i) => sum + ai * b[i], 0);
     const magnitudeA = Math.sqrt(a.reduce((sum, ai) => sum + ai * ai, 0));
     const magnitudeB = Math.sqrt(b.reduce((sum, bi) => sum + bi * bi, 0));
+    if (magnitudeA === 0 || magnitudeB === 0) return 0; // avoid NaN from zero vectors
     return dotProduct / (magnitudeA * magnitudeB);
-  }
-
-  private enhanceMapActionWithCoordinates(result: MapAction, contextDocs: any[]): MapAction {
-    // Extract coordinates from context documents for asset data
-    const coordinates: Array<{lat: number, lng: number, name: string}> = [];
-    
-    contextDocs.forEach((doc, index) => {
-      if (doc.layer === 'critical_assets' && doc.properties) {
-        // Extract coordinates from the content or properties
-        const content = doc.content || '';
-        const coordMatch = content.match(/School location coordinates: ([-\d.]+), ([-\d.]+)/);
-        const hospitalMatch = content.match(/Hospital location coordinates: ([-\d.]+), ([-\d.]+)/);
-        
-        let lat, lng, name;
-        
-        if (coordMatch) {
-          lat = parseFloat(coordMatch[1]);
-          lng = parseFloat(coordMatch[2]);
-          name = doc.properties.name || `School ${index + 1}`;
-        } else if (hospitalMatch) {
-          lat = parseFloat(hospitalMatch[1]);
-          lng = parseFloat(hospitalMatch[2]);
-          name = doc.properties.name || `Hospital ${index + 1}`;
-        }
-        
-        if (lat && lng && !isNaN(lat) && !isNaN(lng)) {
-          coordinates.push({ lat, lng, name });
-        }
-      }
-    });
-
-    // Add coordinates to the result if we found any
-    if (coordinates.length > 0) {
-      return {
-        ...result,
-        coordinates: coordinates,
-        action: coordinates.length > 1 ? "highlight" : result.action
-      };
-    }
-
-    return result;
-  }
-
-  private enhanceResponseWithGeography(response: string, contextDocs: any[]): string {
-    // Add geographic context to the response
-    const geoInfo = contextDocs.map(doc => {
-      const lat = doc.properties?.centroid_lat || 0;
-      const lng = doc.properties?.centroid_lng || 0;
-      const name = doc.properties?.name || 'Unnamed Asset';
-      
-      if (lat && lng) {
-        const zone = this.getGeographicZone(lat, lng);
-        return `${name} is located in ${zone} of Porto Alegre`;
-      }
-      return null;
-    }).filter(Boolean);
-    
-    if (geoInfo.length > 0) {
-      response += `\n\n**Geographic Context:**\n${geoInfo.slice(0, 3).join('\n')}`;
-    }
-    
-    return response;
   }
 
   /**
@@ -692,13 +606,11 @@ export class AIChatService {
       r.payload.properties?.type === 'education' ||
       /school|education|university|college|creche/i.test(r.payload.properties?.name || '')
     );
-    console.log(`🔍 Manual search: Found ${schools.length} schools total in store`);
     
     // Apply geographic filtering first if directional query detected
     if (/\b(north|south|east|west|center|central|centro)\b/i.test(userQuery)) {
       const beforeGeoFilter = schools.length;
       schools = this.filterByGeographicDirection(schools, userQuery);
-      console.log(`🧭 Geographic filter applied: ${beforeGeoFilter} → ${schools.length} schools`);
       
       // Log sample coordinates for debugging
       if (schools.length > 0) {
@@ -706,7 +618,6 @@ export class AIChatService {
         const lat = sample.payload?.properties?.centroid_lat || 0;
         const lng = sample.payload?.properties?.centroid_lng || 0;
         const zone = this.getGeographicZone(lat, lng);
-        console.log(`📍 Sample school in filtered area: ${sample.payload?.properties?.name} at ${lat}, ${lng} (${zone})`);
       }
     }
     
@@ -717,26 +628,22 @@ export class AIChatService {
         r.payload.properties?.landslide_risk === 'high' ||
         r.payload.properties?.combined_risk === 'high'
       );
-      console.log(`🌊 Filtered for high risk schools: ${schools.length} found`);
     } else if (/medium.*risk|medium.*flood|medium.*landslide/i.test(userQuery)) {
       schools = schools.filter(r => 
         r.payload.properties?.flood_risk === 'medium' || 
         r.payload.properties?.landslide_risk === 'medium' ||
         r.payload.properties?.combined_risk === 'medium'
       );
-      console.log(`🌊 Filtered for medium risk schools: ${schools.length} found`);
     } else if (/flood/i.test(userQuery)) {
       schools = schools.filter(r => 
         r.payload.properties?.flood_risk === 'high' || 
         r.payload.properties?.flood_risk === 'medium'
       );
-      console.log(`🌊 Filtered for flood risk schools: ${schools.length} found`);
     } else if (/landslide/i.test(userQuery)) {
       schools = schools.filter(r => 
         r.payload.properties?.landslide_risk === 'high' || 
         r.payload.properties?.landslide_risk === 'medium'
       );
-      console.log(`🗻 Filtered for landslide risk schools: ${schools.length} found`);
     }
     
     // Sort by similarity and take top results
@@ -746,7 +653,6 @@ export class AIChatService {
     })).sort((a, b) => b.score - a.score);
     
     const result = schoolsWithScores.slice(0, Math.min(15, schoolsWithScores.length));
-    console.log(`📚 Selected ${result.length} schools for response`);
     return result;
   }
 
@@ -757,13 +663,11 @@ export class AIChatService {
       r.payload.properties?.type === 'hospital' ||
       /hospital|clinic|health|medical|emergency|saúde/i.test(r.payload.properties?.name || '')
     );
-    console.log(`🔍 Manual search: Found ${hospitals.length} hospitals total in store`);
     
     // Apply geographic filtering first if directional query detected
     if (/\b(north|south|east|west|center|central|centro)\b/i.test(userQuery)) {
       const beforeGeoFilter = hospitals.length;
       hospitals = this.filterByGeographicDirection(hospitals, userQuery);
-      console.log(`🧭 Geographic filter applied: ${beforeGeoFilter} → ${hospitals.length} hospitals`);
       
       // Log sample coordinates for debugging
       if (hospitals.length > 0) {
@@ -771,7 +675,6 @@ export class AIChatService {
         const lat = sample.payload?.properties?.centroid_lat || 0;
         const lng = sample.payload?.properties?.centroid_lng || 0;
         const zone = this.getGeographicZone(lat, lng);
-        console.log(`📍 Sample hospital in filtered area: ${sample.payload?.properties?.name} at ${lat}, ${lng} (${zone})`);
       }
     }
     
@@ -782,19 +685,16 @@ export class AIChatService {
         r.payload.properties?.landslide_risk === 'high' ||
         r.payload.properties?.combined_risk === 'high'
       );
-      console.log(`🏥 Filtered for high risk hospitals: ${hospitals.length} found`);
     } else if (/landslide/i.test(userQuery)) {
       hospitals = hospitals.filter(r => 
         r.payload.properties?.landslide_risk === 'high' || 
         r.payload.properties?.landslide_risk === 'medium'
       );
-      console.log(`🗻 Filtered for landslide risk hospitals: ${hospitals.length} found`);
     } else if (/flood/i.test(userQuery)) {
       hospitals = hospitals.filter(r => 
         r.payload.properties?.flood_risk === 'high' || 
         r.payload.properties?.flood_risk === 'medium'
       );
-      console.log(`🌊 Filtered for flood risk hospitals: ${hospitals.length} found`);
     }
     
     // Sort by similarity and take top results
@@ -804,7 +704,6 @@ export class AIChatService {
     })).sort((a, b) => b.score - a.score);
     
     const result = hospitalsWithScores.slice(0, Math.min(15, hospitalsWithScores.length));
-    console.log(`🏥 Selected ${result.length} hospitals for response`);
     return result;
   }
 
