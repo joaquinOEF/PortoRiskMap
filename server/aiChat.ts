@@ -3,7 +3,8 @@ import { QdrantClient } from "@qdrant/js-client-rest";
 import * as turf from "@turf/turf";
 
 // the newest OpenAI model is "gpt-4o" which was released May 13, 2024. do not change this unless explicitly requested by the user
-const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
+// timeout + maxRetries so a slow/hung OpenAI call can't block the server indefinitely.
+const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY, timeout: 15000, maxRetries: 2 });
 
 // In-memory storage for features when Qdrant is not available
 interface InMemoryFeature {
