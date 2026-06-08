@@ -1,5 +1,7 @@
 import type { Express } from "express";
 import { createServer, type Server } from "http";
+import rateLimit from "express-rate-limit";
+import { z } from "zod";
 import { storage } from "./storage";
 import { aiChatService } from "./aiChat.js";
 import { indexDemoLayers } from "./geoDataIndexer.js";
@@ -7,19 +9,32 @@ import { indexDemoLayers } from "./geoDataIndexer.js";
 export async function registerRoutes(app: Express): Promise<Server> {
   // Initialize AI chat service
   await aiChatService.initializeQdrant();
-  
+
   // Index GeoJSON data for AI chat
   console.log("Indexing GeoJSON data for AI chat...");
   const indexedCount = await indexDemoLayers();
   console.log(`Indexed ${indexedCount} geospatial features for AI queries`);
-  
+
+  // Abuse/cost protection: these endpoints call OpenAI / external APIs, so cap per-IP rate
+  // (otherwise anyone can run up the OpenAI bill or hammer Overpass through our server).
+  const apiLimiter = rateLimit({ windowMs: 60_000, max: 40, standardHeaders: true, legacyHeaders: false });
+  app.use(["/api/chat", "/api/osm"], apiLimiter);
+
+  const chatQuerySchema = z.object({
+    query: z.string().trim().min(1).max(500),
+    bbox: z.tuple([z.number(), z.number(), z.number(), z.number()]).optional(),
+  });
+
   // Also index OpenStreetMap assets as school/hospital data
   app.post('/api/chat/index-assets', async (req, res) => {
     try {
       const { assets } = req.body;
-      
+
       if (!assets || !Array.isArray(assets)) {
         return res.status(400).json({ error: 'Assets array is required' });
+      }
+      if (assets.length > 5000) {
+        return res.status(413).json({ error: 'Too many assets (max 5000)' });
       }
 
       // Process assets as structured GeoJSON for better AI indexing
@@ -98,6 +113,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
     if (typeof query !== 'string' || !query.trim()) {
       return res.status(400).json({ error: 'query (Overpass QL) is required' });
     }
+    if (query.length > 10000) {
+      return res.status(413).json({ error: 'Query too large' });
+    }
     try {
       const cached = overpassCache.get(query);
       if (cached && Date.now() - cached.ts < OVERPASS_TTL) {
@@ -118,11 +136,11 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // AI Chat Routes
   app.post('/api/chat/query', async (req, res) => {
     try {
-      const { query, bbox } = req.body;
-      
-      if (!query || typeof query !== 'string') {
-        return res.status(400).json({ error: 'Query is required' });
+      const parsed = chatQuerySchema.safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({ error: 'Invalid query (string up to 500 chars, optional bbox tuple)' });
       }
+      const { query, bbox } = parsed.data;
 
       const result = await aiChatService.queryFeatures(query, bbox);
       res.json(result);
@@ -135,9 +153,12 @@ export async function registerRoutes(app: Express): Promise<Server> {
   app.post('/api/chat/index-geojson', async (req, res) => {
     try {
       const { geoJsonData, layerName } = req.body;
-      
-      if (!geoJsonData || !layerName) {
+
+      if (!geoJsonData || !layerName || typeof layerName !== 'string') {
         return res.status(400).json({ error: 'GeoJSON data and layer name are required' });
+      }
+      if (!Array.isArray(geoJsonData.features) || geoJsonData.features.length > 20000) {
+        return res.status(413).json({ error: 'GeoJSON must have a features array of at most 20000 items' });
       }
 
       const processedCount = await aiChatService.processGeoJSON(geoJsonData, layerName);
@@ -154,10 +175,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // Health check for AI service
   app.get('/api/chat/health', async (req, res) => {
     try {
-      // Simple health check
-      res.json({ 
+      // Don't leak whether/how the service is configured (no API-key presence flag).
+      res.json({
         status: 'healthy',
-        openai: !!process.env.OPENAI_API_KEY,
         timestamp: new Date().toISOString()
       });
     } catch (error) {

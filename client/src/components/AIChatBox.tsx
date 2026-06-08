@@ -31,6 +31,12 @@ interface AIChatBoxProps {
   onMapAction?: (action: ChatMessage['action']) => void;
 }
 
+const EXAMPLE_PROMPTS = [
+  'Schools in high flood risk',
+  'Hospitals near landslide areas',
+  'Highest-risk areas',
+];
+
 const AIChatBox: React.FC<AIChatBoxProps> = ({ map, onMapAction }) => {
   const [isOpen, setIsOpen] = useState(false);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
@@ -74,13 +80,14 @@ const AIChatBox: React.FC<AIChatBoxProps> = ({ map, onMapAction }) => {
     ];
   };
 
-  const handleSendMessage = async () => {
-    if (!inputValue.trim() || isLoading) return;
+  const handleSendMessage = async (textArg?: string) => {
+    const text = (textArg ?? inputValue).trim();
+    if (!text || isLoading) return;
 
     const userMessage: ChatMessage = {
       id: Date.now().toString(),
       type: 'user',
-      content: inputValue,
+      content: text,
       timestamp: new Date()
     };
 
@@ -90,12 +97,12 @@ const AIChatBox: React.FC<AIChatBoxProps> = ({ map, onMapAction }) => {
 
     try {
       const bbox = getCurrentBBox();
-      
+
       const response = await fetch('/api/chat/query', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          query: inputValue,
+          query: text,
           bbox
         })
       });
@@ -282,7 +289,22 @@ const AIChatBox: React.FC<AIChatBoxProps> = ({ map, onMapAction }) => {
                 )}
               </div>
             ))}
-            
+
+            {/* Clickable example prompts — only before the user has asked anything */}
+            {messages.length === 1 && !isLoading && (
+              <div className="flex flex-wrap gap-1.5 pl-8">
+                {EXAMPLE_PROMPTS.map((p) => (
+                  <button
+                    key={p}
+                    onClick={() => handleSendMessage(p)}
+                    className="text-xs px-2 py-1 rounded-full border border-blue-200 text-blue-700 bg-blue-50 hover:bg-blue-100 transition-colors"
+                  >
+                    {p}
+                  </button>
+                ))}
+              </div>
+            )}
+
             {isLoading && (
               <div className="flex gap-2 justify-start">
                 <div className="w-6 h-6 rounded-full bg-blue-100 flex items-center justify-center flex-shrink-0 mt-1">
@@ -314,7 +336,7 @@ const AIChatBox: React.FC<AIChatBoxProps> = ({ map, onMapAction }) => {
               disabled={isLoading}
             />
             <Button
-              onClick={handleSendMessage}
+              onClick={() => handleSendMessage()}
               disabled={!inputValue.trim() || isLoading}
               size="sm"
               className="px-3"

@@ -143,7 +143,6 @@ async function fetchWithRetry(url: string, options: RequestInit, retries = 3, de
     const response = await fetch(url, options);
     if (response.ok) return response;
     if (RETRYABLE_STATUSES.includes(response.status) && attempt < retries - 1) {
-      console.log(`API error (${response.status}). Retrying in ${delay / 1000}s... (attempt ${attempt + 1}/${retries})`);
       await new Promise(resolve => setTimeout(resolve, delay));
       delay *= 2;
       continue;
@@ -156,12 +155,10 @@ async function fetchWithRetry(url: string, options: RequestInit, retries = 3, de
 // Fetch critical assets from OpenStreetMap
 export async function fetchCriticalAssets(): Promise<Asset[]> {
   if (cachedAssets && (Date.now() - cacheTimestamp) < CACHE_TTL) {
-    console.log(`Returning ${cachedAssets.length} cached assets`);
     return cachedAssets;
   }
 
   if (pendingRequest) {
-    console.log('Waiting for existing fetch request...');
     return pendingRequest;
   }
 
@@ -177,7 +174,6 @@ export async function fetchCriticalAssets(): Promise<Asset[]> {
 async function _fetchCriticalAssetsImpl(): Promise<Asset[]> {
   try {
     // Load risk zone data
-    console.log('Loading GeoJSON risk zone data...');
     
     // Landslide risk data
     let landslideHighRiskZones, landslidemediumRiskZones, landslideLowRiskZones;
@@ -185,57 +181,29 @@ async function _fetchCriticalAssetsImpl(): Promise<Asset[]> {
     let floodHighRiskZones, floodMediumRiskZones, floodLowRiskZones;
     
     try {
-      // Load landslide risk zones
-      const landslideHighRiskResponse = await fetch('/data/landslide_high.geojson');
-      if (!landslideHighRiskResponse.ok) {
-        throw new Error(`Failed to load landslide high risk zones: ${landslideHighRiskResponse.status}`);
-      }
-      landslideHighRiskZones = await landslideHighRiskResponse.json();
-      console.log(`Loaded ${landslideHighRiskZones.features.length} landslide high risk zones`);
-      
-      const landslidemediumRiskResponse = await fetch('/data/landslide_medium.geojson');
-      if (!landslidemediumRiskResponse.ok) {
-        throw new Error(`Failed to load landslide medium risk zones: ${landslidemediumRiskResponse.status}`);
-      }
-      landslidemediumRiskZones = await landslidemediumRiskResponse.json();
-      console.log(`Loaded ${landslidemediumRiskZones.features.length} landslide medium risk zones`);
-      
-      const landslideLowRiskResponse = await fetch('/data/landslide_low.geojson');
-      if (!landslideLowRiskResponse.ok) {
-        throw new Error(`Failed to load landslide low risk zones: ${landslideLowRiskResponse.status}`);
-      }
-      landslideLowRiskZones = await landslideLowRiskResponse.json();
-      console.log(`Loaded ${landslideLowRiskZones.features.length} landslide low risk zones`);
-
-      // Load flood risk zones
-      const floodHighRiskResponse = await fetch('/data/flooding_high.geojson');
-      if (!floodHighRiskResponse.ok) {
-        throw new Error(`Failed to load flood high risk zones: ${floodHighRiskResponse.status}`);
-      }
-      floodHighRiskZones = await floodHighRiskResponse.json();
-      console.log(`Loaded ${floodHighRiskZones.features.length} flood high risk zones`);
-      
-      const floodMediumRiskResponse = await fetch('/data/flooding_medium.geojson');
-      if (!floodMediumRiskResponse.ok) {
-        throw new Error(`Failed to load flood medium risk zones: ${floodMediumRiskResponse.status}`);
-      }
-      floodMediumRiskZones = await floodMediumRiskResponse.json();
-      console.log(`Loaded ${floodMediumRiskZones.features.length} flood medium risk zones`);
-      
-      const floodLowRiskResponse = await fetch('/data/flooding_low.geojson');
-      if (!floodLowRiskResponse.ok) {
-        throw new Error(`Failed to load flood low risk zones: ${floodLowRiskResponse.status}`);
-      }
-      floodLowRiskZones = await floodLowRiskResponse.json();
-      console.log(`Loaded ${floodLowRiskZones.features.length} flood low risk zones`);
-      
+      // Load all six risk-zone files in parallel (they're independent) instead of sequentially.
+      const loadZones = async (file: string, label: string) => {
+        const res = await fetch(`/data/${file}`);
+        if (!res.ok) throw new Error(`Failed to load ${label}: ${res.status}`);
+        return res.json();
+      };
+      [
+        landslideHighRiskZones, landslidemediumRiskZones, landslideLowRiskZones,
+        floodHighRiskZones, floodMediumRiskZones, floodLowRiskZones,
+      ] = await Promise.all([
+        loadZones('landslide_high.geojson', 'landslide high risk zones'),
+        loadZones('landslide_medium.geojson', 'landslide medium risk zones'),
+        loadZones('landslide_low.geojson', 'landslide low risk zones'),
+        loadZones('flooding_high.geojson', 'flood high risk zones'),
+        loadZones('flooding_medium.geojson', 'flood medium risk zones'),
+        loadZones('flooding_low.geojson', 'flood low risk zones'),
+      ]);
     } catch (error) {
       console.error('Error loading GeoJSON data:', error);
       throw error;
     }
     
     // Query to find critical facilities
-    console.log('Fetching assets from OpenStreetMap...');
     const query = `
       [out:json][timeout:25];
       (
@@ -301,7 +269,6 @@ async function _fetchCriticalAssetsImpl(): Promise<Asset[]> {
     const osmResponse = await response.json();
     const osmData = (osmResponse.elements ?? []) as OsmElement[];
     
-    console.log(`Found ${osmData.length} raw elements from OpenStreetMap API`);
     
     // Process the OSM data into Asset format
     const assetsRaw: (Asset | null)[] = osmData.map((element: OsmElement, index: number) => {
@@ -356,7 +323,6 @@ async function _fetchCriticalAssetsImpl(): Promise<Asset[]> {
     // Filter out nulls and sort by risk level
     const filteredAssets: Asset[] = assetsRaw.filter(Boolean) as Asset[];
     
-    console.log(`Filtered down to ${filteredAssets.length} assets in high/medium risk zones`);
     
     if (filteredAssets.length === 0) {
       // No assets fell inside a high/medium risk zone. Return the real (empty) result rather

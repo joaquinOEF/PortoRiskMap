@@ -1,10 +1,14 @@
 import express, { type Request, Response, NextFunction } from "express";
+import compression from "compression";
 import { registerRoutes } from "./routes";
 import { setupVite, serveStatic, log } from "./vite";
 
 const app = express();
-app.use(express.json());
-app.use(express.urlencoded({ extended: false }));
+// gzip responses — the ~1.9MB of GeoJSON compresses to ~200-300KB over the wire.
+app.use(compression());
+// Cap request bodies so a huge payload can't exhaust memory / block the event loop.
+app.use(express.json({ limit: "1mb" }));
+app.use(express.urlencoded({ extended: false, limit: "1mb" }));
 
 app.use((req, res, next) => {
   const start = Date.now();
