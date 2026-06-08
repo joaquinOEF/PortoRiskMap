@@ -233,8 +233,9 @@ export class AIChatService {
 
   private async embedAndStore(documents: GeoFeatureDoc[]) {
     try {
-      // Create embeddings in batches
-      const batchSize = 50;
+      // Create embeddings in batches (OpenAI accepts up to 2048 inputs/request; larger
+      // batches = far fewer round-trips → faster startup indexing).
+      const batchSize = 500;
       for (let i = 0; i < documents.length; i += batchSize) {
         const batch = documents.slice(i, i + batchSize);
         
@@ -613,7 +614,8 @@ export class AIChatService {
 
     try {
       const response = await openai.chat.completions.create({
-        model: "gpt-4o",
+        // gpt-4o-mini: ~50× cheaper and fast; the summary is short prose, so quality holds.
+        model: "gpt-4o-mini",
         messages,
         temperature: 0.3,
         max_tokens: 220,
