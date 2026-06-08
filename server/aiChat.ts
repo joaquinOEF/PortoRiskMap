@@ -3,7 +3,8 @@ import { QdrantClient } from "@qdrant/js-client-rest";
 import * as turf from "@turf/turf";
 
 // the newest OpenAI model is "gpt-4o" which was released May 13, 2024. do not change this unless explicitly requested by the user
-const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
+// timeout + maxRetries so a slow/hung OpenAI call can't block the server indefinitely.
+const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY, timeout: 15000, maxRetries: 2 });
 
 // In-memory storage for features when Qdrant is not available
 interface InMemoryFeature {
@@ -232,8 +233,9 @@ export class AIChatService {
 
   private async embedAndStore(documents: GeoFeatureDoc[]) {
     try {
-      // Create embeddings in batches
-      const batchSize = 50;
+      // Create embeddings in batches (OpenAI accepts up to 2048 inputs/request; larger
+      // batches = far fewer round-trips → faster startup indexing).
+      const batchSize = 500;
       for (let i = 0; i < documents.length; i += batchSize) {
         const batch = documents.slice(i, i + batchSize);
         
@@ -612,7 +614,8 @@ export class AIChatService {
 
     try {
       const response = await openai.chat.completions.create({
-        model: "gpt-4o",
+        // gpt-4o-mini: ~50× cheaper and fast; the summary is short prose, so quality holds.
+        model: "gpt-4o-mini",
         messages,
         temperature: 0.3,
         max_tokens: 220,
