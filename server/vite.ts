@@ -76,7 +76,9 @@ export function serveStatic(app: Express) {
     );
   }
 
-  app.use(express.static(distPath));
+  // Cache static assets (content-hashed JS/CSS + the ~1.9MB GeoJSON in /data) for a day so
+  // repeat visits don't re-download them. index.html is served via the fallback below, uncached.
+  app.use(express.static(distPath, { maxAge: "1d" }));
 
   // fall through to index.html if the file doesn't exist
   app.use("*", (_req, res) => {

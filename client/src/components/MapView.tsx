@@ -189,13 +189,11 @@ const MapView: React.FC = () => {
     // First load all the background risk zones (non-interactive)
     const loadBackgroundLayers = async () => {
       try {
-        console.log("Loading GeoJSON risk zone data...");
 
         // Load landslide risk zones first (bottom layer)
         // --------- Low risk landslide zones ---------
         const landslideRiskLowResponse = await fetch('/data/landslide_low.geojson');
         const landslideRiskLowData = await landslideRiskLowResponse.json();
-        console.log("Loaded", landslideRiskLowData.features.length, "low risk landslide zones");
         L.geoJSON(landslideRiskLowData, {
           style: () => ({
             color: 'none', // No border
@@ -211,7 +209,6 @@ const MapView: React.FC = () => {
         // --------- Medium risk landslide zones ---------
         const landslideRiskMediumResponse = await fetch('/data/landslide_medium.geojson');
         const landslideRiskMediumData = await landslideRiskMediumResponse.json();
-        console.log("Loaded", landslideRiskMediumData.features.length, "medium risk landslide zones");
         L.geoJSON(landslideRiskMediumData, {
           style: () => ({
             color: 'none', // No border
@@ -227,7 +224,6 @@ const MapView: React.FC = () => {
         // --------- High risk landslide zones ---------
         const landslideRiskHighResponse = await fetch('/data/landslide_high.geojson');
         const landslideRiskHighData = await landslideRiskHighResponse.json();
-        console.log("Loaded", landslideRiskHighData.features.length, "high risk landslide zones");
         L.geoJSON(landslideRiskHighData, {
           style: () => ({
             color: 'none', // No border
@@ -244,7 +240,6 @@ const MapView: React.FC = () => {
         // --------- Low risk flood zones ---------
         const floodRiskLowResponse = await fetch('/data/flooding_low.geojson');
         const floodRiskLowData = await floodRiskLowResponse.json();
-        console.log("Loaded", floodRiskLowData.features.length, "low risk flood zones");
         L.geoJSON(floodRiskLowData, {
           style: () => ({
             color: 'none', // No border
@@ -260,7 +255,6 @@ const MapView: React.FC = () => {
         // --------- Medium risk flood zones ---------
         const floodRiskMediumResponse = await fetch('/data/flooding_medium.geojson');
         const floodRiskMediumData = await floodRiskMediumResponse.json();
-        console.log("Loaded", floodRiskMediumData.features.length, "medium risk flood zones");
         L.geoJSON(floodRiskMediumData, {
           style: () => ({
             color: 'none', // No border
@@ -276,7 +270,6 @@ const MapView: React.FC = () => {
         // --------- High risk flood zones ---------
         const floodRiskHighResponse = await fetch('/data/flooding_high.geojson');
         const floodRiskHighData = await floodRiskHighResponse.json();
-        console.log("Loaded", floodRiskHighData.features.length, "high risk flood zones");
         L.geoJSON(floodRiskHighData, {
           style: () => ({
             color: 'none', // No border
@@ -412,7 +405,6 @@ const MapView: React.FC = () => {
 
   // Handle AI chat map actions
   const handleMapAction = (action: any) => {
-    console.log('🎯 AI Map Action received in MapView:', action);
     setCurrentMapAction(action);
     
     // Force re-render by creating a new action object with timestamp
@@ -429,7 +421,6 @@ const MapView: React.FC = () => {
   const highlightRiskZones = (ids: number[], layer: string) => {
     // This would need to match with the actual GeoJSON data structure
     // For now, we'll create a visual indicator
-    console.log(`Highlighting ${layer} zones:`, ids);
     
     // Add a temporary visual effect
     if (riskZonesLayer) {
@@ -452,7 +443,6 @@ const MapView: React.FC = () => {
   };
 
   const highlightAssets = (ids: number[]) => {
-    console.log('Highlighting assets:', ids);
     
     if (markersLayer) {
       markersLayer.eachLayer((marker: any) => {
@@ -480,7 +470,6 @@ const MapView: React.FC = () => {
 
   const zoomToFeatures = (ids: number[], layer: string) => {
     // Basic zoom implementation
-    console.log(`Zooming to ${layer} features:`, ids);
     // This would calculate bounds of the features and zoom to them
   };
 
